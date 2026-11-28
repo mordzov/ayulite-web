@@ -6,10 +6,10 @@
   const state = {
     userId: 0,
     authToken: '',
-    tier: 'PRO',
+    tier: 'Профиль',
     apiUrl: '',
     online: false,
-    activeTab: 'feed',
+    activeTab: 'farm',
     activeFilter: 'all',
     searchQuery: '',
     unreadCount: 0,
@@ -36,6 +36,13 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function countLabel(count, one, few, many) {
+    const remainder = Math.abs(count) % 100;
+    const last = remainder % 10;
+    const word = remainder >= 11 && remainder <= 19 ? many : (last === 1 ? one : (last >= 2 && last <= 4 ? few : many));
+    return `${count} ${word}`;
   }
 
   function haptic(type = 'light') {
@@ -68,28 +75,57 @@
     const bar = $('offlineBar');
     if (chip) chip.className = 'status-chip ' + (online ? 'online' : 'offline');
     if (dot) dot.className = 'dot ' + (online ? 'ok' : 'err');
-    if (txt) txt.textContent = label || (online ? 'Онлайн' : 'Оффлайн');
-    if (bar) bar.classList.toggle('hidden', online);
+    if (txt) { txt.textContent = online ? 'Подключено' : (label === 'Не выполнен вход' ? label : 'Нет связи'); txt.title = label || ''; }
+    if (bar) bar.classList.toggle('hidden', online || label === 'Не выполнен вход');
+  }
+
+  const modalFocus = new Map();
+  function emptyState(title, description, retry = '') {
+    return `<div class="empty-state"><strong>${esc(title)}</strong><p>${esc(description)}</p>${retry ? `<button type="button" class="btn" data-retry="${esc(retry)}">Попробовать снова</button>` : ''}</div>`;
   }
 
   function openModal(id) {
-    const m = $(id);
-    if (m) {
-      m.classList.add('open');
-      document.body.classList.add('modal-open');
-      haptic('light');
-    }
+    const modal = $(id);
+    if (!modal) return;
+    modalFocus.set(id, document.activeElement);
+    modal.classList.add('open');
+    modal.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('modal-open');
+    document.querySelector('.shell').inert = true;
+    const first = modal.querySelector('input:not([type="checkbox"]),textarea,select,.modal-body button,[data-close-modal]');
+    requestAnimationFrame(() => first?.focus());
+    haptic('light');
   }
 
   function closeModal(id) {
-    const m = $(id);
-    if (m) {
-      m.classList.remove('open');
-      if (!document.querySelector('.modal.open')) {
-        document.body.classList.remove('modal-open');
-      }
+    const modal = $(id);
+    if (!modal) return;
+    modal.classList.remove('open');
+    modal.setAttribute('aria-hidden', 'true');
+    if (!document.querySelector('.modal.open')) {
+      document.body.classList.remove('modal-open');
+      document.querySelector('.shell').inert = false;
     }
+    const previous = modalFocus.get(id);
+    if (previous?.isConnected) previous.focus();
+    modalFocus.delete(id);
   }
+
+  document.addEventListener('keydown', (event) => {
+    const modal = [...document.querySelectorAll('.modal.open')].at(-1);
+    if (!modal) {
+      if (['Enter', ' '].includes(event.key) && event.target.matches('[data-vault-chat]')) {
+        event.preventDefault(); event.target.click();
+      }
+      return;
+    }
+    if (event.key === 'Tab') {
+      const controls = [...modal.querySelectorAll('button,input,textarea,select,a[href],[tabindex="0"]')].filter(el => !el.disabled && el.getClientRects().length);
+      const first = controls[0], last = controls.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    }
+  });
 
   function openDrawer(title, html) {
     if ($('drawerTitle')) $('drawerTitle').textContent = title;
@@ -199,6 +235,7 @@
       const res = await fetch(full, opts);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
+        if (res.status === 401) $('accessNotice')?.classList.remove('hidden');
         if (err.status === 'locked') showLockScreen(err.message || 'Бот временно недоступен.');
         if (res.status >= 500) {
           setStatus(false, 'Offline');
@@ -219,8 +256,14 @@
 
   /* ================= Navigation & Theme ================= */
   function switchTab(tab) {
+    if (!['feed', 'vault', 'stealth', 'farm', 'system'].includes(tab)) return;
     state.activeTab = tab;
-    document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    document.querySelectorAll('.nav-item').forEach(b => {
+      const active = b.dataset.tab === tab;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-current', active ? 'page' : 'false');
+    });
+    window.scrollTo({ top: 0 });
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${tab}`));
 
     if (tab === 'feed') {
@@ -246,10 +289,14 @@
     b.classList.toggle('hidden', state.unreadCount <= 0);
   }
 
+  const themeLabels = { light: 'Светлая', dark: 'Тёмная', tg: 'Как в Telegram' };
   function applyTheme(name) {
-    if (name === 'obsidian') document.documentElement.removeAttribute('data-theme');
-    else document.documentElement.setAttribute('data-theme', name);
-    localStorage.setItem('ayulite_theme', name);
+    const theme = ({ obsidian: 'light', carbon: 'dark' })[name] || (themeLabels[name] ? name : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#171c19' : '#f6f7f5');
+    localStorage.setItem('ayulite_theme', theme);
+    if ($('btnThemeCycle')) $('btnThemeCycle').textContent = themeLabels[theme];
+    return theme;
   }
 
   /* ================= Feed ================= */
@@ -291,14 +338,14 @@
     });
 
     if (!items.length) {
-      list.innerHTML = `<div class="empty">${state.feedEvents.length ? 'Ничего не найдено по фильтру' : 'Пока нет перехваченных событий'}</div>`;
+      list.innerHTML = state.feedEvents.length ? emptyState('Ничего не найдено', 'Попробуйте другой запрос или выберите фильтр «Все».') : emptyState('Событий пока нет', 'Здесь появятся изменения сообщений из подключённых аккаунтов.');
       return;
     }
 
     const typeMap = {
       deleted: ['Удалено', 'err'],
       edited: ['Правка', 'warn'],
-      ttl: ['TTL', 'acc'],
+      ttl: ['Одноразовое', 'acc'],
       reaction: ['Реакция', 'ok'],
       reactions: ['Реакция', 'ok'],
       keyword: ['Триггер', 'warn'],
@@ -308,7 +355,7 @@
       const evType = (e.type || '').toLowerCase();
       const [lbl, cls] = typeMap[evType] || [e.type || 'Событие', ''];
       const typeClass = ['deleted', 'edited', 'ttl', 'reaction', 'reactions', 'keyword'].includes(evType) ? `event-${evType}` : '';
-      const delayStyle = idx < 8 ? ` style="animation-delay:${idx * 24}ms;"` : '';
+      const delayStyle = '';
       const mUrl = e.media_url ? mediaUrl(e.media_url) : '';
       let bodyHtml = '';
       if (e.type === 'edited' && (e.old_text || e.new_text)) {
@@ -317,7 +364,7 @@
         bodyHtml = `<div class="event-body">${esc(e.text || (e.media_type ? `[${e.media_type}]` : ''))}</div>`;
       }
       if (e.transcription) {
-        bodyHtml += `<div class="row-sub" style="margin-top:6px;padding:6px 8px;background:var(--bg-elev);border-radius:6px;">STT: ${esc(e.transcription)}</div>`;
+        bodyHtml += `<div class="row-sub" style="margin-top:6px;padding:6px 8px;background:var(--bg-elev);border-radius:6px;">Текст аудио: ${esc(e.transcription)}</div>`;
       }
       let mediaHtml = '';
       if (mUrl) {
@@ -345,8 +392,8 @@
         ${e.chat_id ? `<div class="event-actions">
           <button type="button" class="btn btn-sm" data-open-chat="${esc(e.chat_id)}" data-chat-title="${esc(e.chat_title || 'Диалог')}">В чат</button>
           ${e.msg_id ? `<button type="button" class="btn btn-sm" data-shadow-msg="${esc(e.msg_id)}" data-shadow-chat="${esc(e.chat_id)}">В Избранное</button>` : ''}
-          ${e.msg_id ? `<button type="button" class="btn btn-sm btn-danger" data-burn-msg="${esc(e.msg_id)}" data-burn-chat="${esc(e.chat_id)}">Сжечь</button>` : ''}
-          <button type="button" class="btn btn-sm" data-dossier-chat="${esc(e.chat_id)}">Досье</button>
+          ${e.msg_id ? `<button type="button" class="btn btn-sm btn-danger" data-burn-msg="${esc(e.msg_id)}" data-burn-chat="${esc(e.chat_id)}">Удалить в Telegram</button>` : ''}
+          <button type="button" class="btn btn-sm" data-dossier-chat="${esc(e.chat_id)}">О чате</button>
         </div>` : ''}
       </div>`;
     }).join('');
@@ -359,7 +406,9 @@
       state.feedEvents = res.items || [];
       updateFeedCounters();
       renderFeed();
-    } catch (_) {}
+    } catch (err) {
+      if ($('feedList')) $('feedList').innerHTML = emptyState('Не удалось загрузить события', 'Проверьте подключение и попробуйте ещё раз.', 'feed');
+    }
   }
 
   /* ================= State & Triggers ================= */
@@ -368,7 +417,8 @@
     try {
       const data = await api(`/api/state/${state.userId}`);
       if (data.tier) {
-        state.tier = (data.tier.key || data.tier.name || 'PRO').toUpperCase();
+        const key = String(data.tier.key || '').toLowerCase();
+        state.tier = ({ creator: 'Владелец', owner: 'Владелец', pro: 'Pro', premium: 'Premium', ultimate: 'Ultimate', none: 'Базовый' })[key] || data.tier.name || 'Тариф';
         if ($('userTierBadge')) $('userTierBadge').textContent = state.tier;
         if ($('opTierBadge')) $('opTierBadge').textContent = state.tier;
       }
@@ -395,7 +445,7 @@
       }
       if (data.worker && $('opWorkerStatus')) {
         const on = data.worker.status === 'online';
-        $('opWorkerStatus').textContent = on ? `ONLINE • ${data.worker.name}` : 'OFFLINE';
+        $('opWorkerStatus').textContent = on ? 'Подключено' : 'Остановлено';
         $('opWorkerStatus').className = `tag ${on ? 'ok' : 'err'}`;
       }
       if (data.forum) {
@@ -419,17 +469,17 @@
       const t = (c.chat_title || c.title || '').toLowerCase();
       return !q || t.includes(q);
     });
-    if ($('vaultChatsTotal')) $('vaultChatsTotal').textContent = `${chats.length} чатов`;
+    if ($('vaultChatsTotal')) $('vaultChatsTotal').textContent = countLabel(chats.length, 'чат', 'чата', 'чатов');
     if (!chats.length) {
-      list.innerHTML = '<div class="empty">Диалогов пока нет</div>';
+      list.innerHTML = emptyState(state.vaultFilter ? 'Чат не найден' : 'Архив пока пуст', state.vaultFilter ? 'Попробуйте другое название.' : 'Сохранённые сообщения появятся здесь, когда подключённый аккаунт начнёт работать.');
       return;
     }
     list.innerHTML = chats.map(c => {
       const title = c.chat_title || c.title || `Чат ${c.chat_id}`;
-      const preview = c.last_text || c.preview || 'Медиа / перехват';
+      const preview = c.last_text || c.preview || 'Сохранённое сообщение';
       const cnt = c.total_count ?? c.deleted_count ?? 0;
       const active = String(state.activeChatId) === String(c.chat_id) ? 'active' : '';
-      return `<div class="chat-row ${active}" data-vault-chat="${esc(c.chat_id)}" data-vault-title="${esc(title)}">
+      return `<div role="button" tabindex="0" class="chat-row ${active}" data-vault-chat="${esc(c.chat_id)}" data-vault-title="${esc(title)}">
         <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
           <span class="avatar-circle">${esc(title.slice(0, 1).toUpperCase())}</span>
           <div style="min-width:0;flex:1;">
@@ -451,18 +501,20 @@
         ? rawChats
         : [...(rawChats?.dm || []), ...(rawChats?.groups || []), ...(rawChats?.channels || [])];
       renderVaultChats();
-      if (window.innerWidth >= 960 && state.vaultChats.length && !state.activeChatId) {
+      if (window.innerWidth >= 1180 && state.vaultChats.length && !state.activeChatId) {
         const first = state.vaultChats[0];
         openVaultChat(first.chat_id, first.chat_title || first.title || `Чат ${first.chat_id}`);
       }
-    } catch (_) {}
+    } catch (err) {
+      if ($('vaultChatsList')) $('vaultChatsList').innerHTML = emptyState('Не удалось открыть архив', 'Проверьте подключение к серверу.', 'vault');
+    }
   }
 
   async function openVaultChat(chatId, title) {
     state.activeChatId = chatId;
     state.activeChatTitle = title || `Чат ${chatId}`;
     renderVaultChats();
-    if (window.innerWidth < 960 && $('vaultChatsCard')) $('vaultChatsCard').style.display = 'none';
+    if (window.innerWidth < 1180 && $('vaultChatsCard')) $('vaultChatsCard').style.display = 'none';
     if ($('vaultConvWrap')) $('vaultConvWrap').style.display = 'block';
     if ($('activeChatTitle')) $('activeChatTitle').textContent = state.activeChatTitle;
     if ($('vaultMessagesStream')) $('vaultMessagesStream').innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
@@ -478,7 +530,7 @@
       }
       stream.innerHTML = msgs.map(m => {
         const cls = m.is_deleted ? 'deleted' : (m.is_edited ? 'edited' : '');
-        const rawUrl = m.media_url || (m.has_media && m.session_id && m.msg_id ? `/api/vault/media/${m.session_id}/${m.msg_id}` : '');
+        const rawUrl = m.media_url || (m.has_media && m.session_id && m.chat_id && m.msg_id ? `/api/vault/media/${m.session_id}/${m.chat_id}/${m.msg_id}` : '');
         const mUrl = rawUrl ? mediaUrl(rawUrl) : '';
         let media = '';
         if (mUrl) {
@@ -496,11 +548,11 @@
             <span class="event-meta">#${esc(m.msg_id)} • ${esc(m.date || '')}</span>
           </div>
           ${m.text ? `<div class="event-body">${esc(m.text)}</div>` : ''}
-          ${m.transcription ? `<div class="row-sub" style="margin-top:4px;">STT: ${esc(m.transcription)}</div>` : ''}
+          ${m.transcription ? `<div class="row-sub" style="margin-top:4px;">Текст аудио: ${esc(m.transcription)}</div>` : ''}
           ${media}
           <div class="event-actions" style="margin-top:6px;">
             <button type="button" class="btn btn-sm" data-shadow-msg="${esc(m.msg_id)}" data-shadow-chat="${esc(chatId)}">В Избранное</button>
-            <button type="button" class="btn btn-sm btn-danger" data-burn-msg="${esc(m.msg_id)}" data-burn-chat="${esc(chatId)}">Сжечь</button>
+            <button type="button" class="btn btn-sm btn-danger" data-burn-msg="${esc(m.msg_id)}" data-burn-chat="${esc(chatId)}">Удалить в Telegram</button>
           </div>
         </div>`;
       }).join('');
@@ -524,7 +576,7 @@
           </div>
           <button type="button" class="btn btn-sm btn-danger" data-tracker-del="${esc(tid)}">Удалить</button>
         </div>
-      `).join('') : '<div class="empty" style="padding:12px;">Нет отслеживаемых целей</div>';
+      `).join('') : '<div class="empty" style="padding:12px;">Список отслеживания пуст</div>';
     } catch (_) {}
   }
 
@@ -546,31 +598,33 @@
       const res = await api(`/api/farm/accounts/${state.userId}`);
       const accs = res.accounts || [];
       state.farmAccounts = accs;
+      if ($('accountCount')) $('accountCount').textContent = countLabel(accs.length, 'аккаунт', 'аккаунта', 'аккаунтов');
       if (!accs.length) {
-        list.innerHTML = '<div class="card empty">Аккаунты не подключены. Нажмите «+ Сессия».</div>';
+        list.innerHTML = emptyState('Подключите первый аккаунт', 'Добавьте свой аккаунт Telegram, чтобы управлять подключением и сохранять сообщения.') + '<div class="empty-action"><button type="button" class="btn btn-primary" data-open-add>Подключить аккаунт</button></div>';
         return;
       }
       list.innerHTML = accs.map(a => {
         const on = Boolean(a.is_running);
-        const name = a.account_name || a.session_id.slice(0, 8);
-        return `<div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-            <div>
-              <div class="row-title">${esc(name)}</div>
-              <div class="row-sub">${esc(a.phone || '—')} • ${esc(a.device_model || '')}</div>
-            </div>
-            <span class="tag ${on ? 'ok' : 'err'}">${on ? 'ONLINE' : 'OFFLINE'}</span>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        const needsLogin = ['revoked', 'error'].includes(a.status);
+        const name = a.account_name || 'Аккаунт Telegram';
+        return `<article class="account-row">
+          <span class="account-avatar" aria-hidden="true">${esc(name.slice(0, 1).toUpperCase())}</span>
+          <div><div class="account-name">${esc(name)} <span class="tag ${on ? 'ok' : ''}">${needsLogin ? 'Требуется вход' : (on ? 'Подключён' : 'Остановлен')}</span></div>
+          <div class="account-info">${esc(a.phone || 'Номер не указан')}${a.device_model ? ' · ' + esc(a.device_model) : ''}</div></div>
+          <div class="account-actions">
+            ${needsLogin ? '<span class="row-sub">Подключите аккаунт заново через бота</span>' : `
             <button type="button" class="btn btn-sm" data-farm-devices="${esc(a.session_id)}">Устройства</button>
-            <button type="button" class="btn btn-sm" data-farm-ctrl="restart" data-sid="${esc(a.session_id)}">Рестарт</button>
-            <button type="button" class="btn btn-sm" data-farm-ctrl="${on ? 'stop' : 'start'}" data-sid="${esc(a.session_id)}">${on ? 'Стоп' : 'Старт'}</button>
-            <button type="button" class="btn btn-sm btn-danger" data-farm-ctrl="delete" data-sid="${esc(a.session_id)}">Удалить</button>
+            <button type="button" class="btn btn-sm" data-farm-ctrl="${on ? 'stop' : 'start'}" data-sid="${esc(a.session_id)}">${on ? 'Остановить' : 'Запустить'}</button>
+            <details><summary class="btn btn-sm">Ещё</summary><div class="more-actions">
+              <button type="button" class="btn btn-sm" data-farm-ctrl="restart" data-sid="${esc(a.session_id)}">Переподключить</button>
+              <button type="button" class="btn btn-sm btn-danger" data-farm-ctrl="delete" data-sid="${esc(a.session_id)}">Удалить подключение</button>
+            </div></details>`}
           </div>
-        </div>`;
+        </article>`;
       }).join('');
-    } catch (_) {
-      list.innerHTML = '<div class="card empty">Ошибка загрузки аккаунтов</div>';
+    } catch (err) {
+      if ($('accountCount')) $('accountCount').textContent = 'Нет данных';
+      list.innerHTML = emptyState('Не удалось загрузить аккаунты', 'Проверьте подключение к серверу и попробуйте ещё раз.', 'farm');
     }
   }
 
@@ -618,7 +672,7 @@
       });
       const traps = res.traps || [];
       box.innerHTML = traps.length ? traps.map(t =>
-        `<button type="button" class="tag acc" data-trap-del="${esc(t)}" title="Нажмите чтобы удалить">${esc(t)} ✕</button>`
+        `<button type="button" class="tag acc" data-trap-del="${esc(t)}" title="Нажмите чтобы удалить">${esc(t)} </button>`
       ).join('') : '<span class="row-sub">Триггеры не заданы</span>';
     } catch (_) {}
   }
@@ -632,7 +686,7 @@
       box.innerHTML = tasks.length ? tasks.map(t => `
         <div class="row" style="padding:7px 0;">
           <span>#${esc(t.task_id)} • <b>${esc(t.task_type)}</b> в ${String(t.cron_hour).padStart(2, '0')}:${String(t.cron_minute).padStart(2, '0')}</span>
-          <button type="button" class="btn btn-sm btn-danger" data-sched-del="${esc(t.task_id)}">✕</button>
+          <button type="button" class="btn btn-sm btn-danger" data-sched-del="${esc(t.task_id)}"></button>
         </div>
       `).join('') : '<span class="row-sub">Задач нет</span>';
     } catch (_) {}
@@ -647,7 +701,7 @@
       box.innerHTML = list.length ? list.map(p => `
         <div class="row" style="padding:7px 0;">
           <span><span class="tag ${p.alive ? 'ok' : 'err'}">${p.alive ? 'OK' : 'DEAD'}</span> ${esc(p.proxy_type)}://${esc(p.addr)}:${p.port}</span>
-          <button type="button" class="btn btn-sm btn-danger" data-proxy-del="${esc(p.id)}">✕</button>
+          <button type="button" class="btn btn-sm btn-danger" data-proxy-del="${esc(p.id)}"></button>
         </div>
       `).join('') : '<span class="row-sub">Прокси не добавлены</span>';
     } catch (_) {
@@ -743,8 +797,8 @@
     if (!chatId || !msgId) return;
     if (btnEl && !btnEl.dataset.armed) {
       btnEl.dataset.armed = '1';
-      btnEl.textContent = 'Точно?';
-      setTimeout(() => { if (btnEl) { delete btnEl.dataset.armed; btnEl.textContent = 'Сжечь'; } }, 2800);
+      btnEl.textContent = 'Удалить у всех?';
+      setTimeout(() => { if (btnEl) { delete btnEl.dataset.armed; btnEl.textContent = 'Удалить в Telegram'; } }, 2800);
       return;
     }
     try {
@@ -753,7 +807,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ chat_id: Number(chatId), msg_id: Number(msgId) })
       });
-      toast(r.message || 'Сожжено у обоих участников', 'ok');
+      toast(r.message || 'Сообщение удалено у обоих участников', 'ok');
     } catch (err) { toast(err.message, 'err'); }
   }
 
@@ -798,14 +852,22 @@
   /* ================= Synchronous UI Bindings ================= */
   function bindAllUI() {
     // Theme
-    const themes = ['obsidian', 'tg', 'carbon'];
-    let curTheme = localStorage.getItem('ayulite_theme') || 'obsidian';
-    applyTheme(curTheme);
+    const themes = ['light', 'dark', 'tg'];
+    let curTheme = applyTheme(localStorage.getItem('ayulite_theme') || 'light');
     $('btnThemeCycle')?.addEventListener('click', () => {
       haptic('light');
       curTheme = themes[(themes.indexOf(curTheme) + 1) % themes.length];
       applyTheme(curTheme);
-      toast(`Тема: ${curTheme}`);
+      toast(`Оформление: ${themeLabels[curTheme]}`);
+    });
+
+    document.addEventListener('click', (event) => {
+      const retry = event.target.closest('[data-retry]');
+      if (retry) {
+        const loaders = { farm: loadFarmAccounts, feed: loadFeed, vault: loadVaultOverview };
+        loaders[retry.dataset.retry]?.();
+      }
+      if (event.target.closest('[data-open-add]')) openModal('modalAddSession');
     });
 
     // Navigation
@@ -824,7 +886,7 @@
         return;
       }
       if (e.target.classList.contains('modal')) {
-        e.target.classList.remove('open');
+        closeModal(e.target.id);
       }
       const lbUrl = e.target.dataset?.lightbox;
       if (lbUrl) {
@@ -836,16 +898,16 @@
 
     // Command Palette
     const cmds = [
-      { title: 'Лента перехватов', hint: 'Tab', run: () => switchTab('feed') },
-      { title: 'Сейф диалогов', hint: 'Tab', run: () => switchTab('vault') },
-      { title: 'Стелс и Разведка', hint: 'Tab', run: () => switchTab('stealth') },
-      { title: 'Ферма и Прокси', hint: 'Tab', run: () => switchTab('farm') },
-      { title: 'Система и Тарифы', hint: 'Tab', run: () => switchTab('system') },
-      { title: 'Media Snatcher', hint: 'Tool', run: () => openModal('modalSnatcher') },
-      { title: 'Fakeshot Studio', hint: 'Tool', run: () => { renderFakeMsgs(); openModal('modalFakeshot'); } },
-      { title: 'Добавить сессию', hint: 'Farm', run: () => openModal('modalAddSession') },
-      { title: 'Auto-Recover воркеров', hint: 'Health', run: () => $('btnFarmRecover')?.click() },
-      { title: 'Очистить кэш (> 7 дн.)', hint: 'System', run: () => $('btnClearCache')?.click() },
+      { title: 'События в чатах', hint: 'Раздел', run: () => switchTab('feed') },
+      { title: 'Архив сообщений', hint: 'Раздел', run: () => switchTab('vault') },
+      { title: 'Правила сохранения', hint: 'Раздел', run: () => switchTab('stealth') },
+      { title: 'Аккаунты и соединение', hint: 'Раздел', run: () => switchTab('farm') },
+      { title: 'Настройки и тариф', hint: 'Раздел', run: () => switchTab('system') },
+      { title: 'Скачать медиа', hint: 'Инструмент', run: () => openModal('modalSnatcher') },
+      { title: 'Макет переписки', hint: 'Инструмент', run: () => { renderFakeMsgs(); openModal('modalFakeshot'); } },
+      { title: 'Подключить аккаунт', hint: 'Аккаунты', run: () => openModal('modalAddSession') },
+      { title: 'Восстановить подключения', hint: 'Соединение', run: () => $('btnFarmRecover')?.click() },
+      { title: 'Очистить кэш (> 7 дн.)', hint: 'Настройки', run: () => $('btnClearCache')?.click() },
     ];
     function renderCmds(q = '') {
       const list = $('cmdList');
@@ -875,7 +937,7 @@
         e.preventDefault();
         $('btnCmdOpen')?.click();
       } else if (e.key === 'Escape') {
-        document.querySelectorAll('.modal.open').forEach(m => m.classList.remove('open'));
+        document.querySelectorAll('.modal.open').forEach(m => closeModal(m.id));
         document.body.classList.remove('modal-open');
       }
     });
@@ -970,7 +1032,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ user_id: state.userId })
         });
-        toast('Сейф синхронизирован', 'ok');
+        toast('Архив в Telegram создан', 'ok');
         loadState();
       } catch (err) { toast(err.message, 'err'); }
     });
@@ -1039,7 +1101,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'toggle_trigger', trigger: name, value: val, user_id: state.userId })
         });
-        toast(`${name}: ${val ? 'ВКЛ' : 'ВЫКЛ'}`, 'ok');
+        toast(val ? 'Правило включено' : 'Правило выключено', 'ok');
       } catch (err) {
         sw.checked = !val;
         toast(err.message, 'err');
@@ -1450,7 +1512,7 @@
       list.innerHTML = state.fakeMessages.map((m, idx) => `
         <div class="row" style="padding:5px 0;">
           <span><b>${m.is_out ? 'Я' : 'Цель'}:</b> ${esc(m.text)}</span>
-          <button type="button" class="btn btn-sm btn-danger" data-fake-del="${idx}">✕</button>
+          <button type="button" class="btn btn-sm btn-danger" data-fake-del="${idx}"></button>
         </div>
       `).join('');
     }
@@ -1531,7 +1593,7 @@
         }
       } catch (err) { toast(err.message, 'err'); } finally {
         btn.disabled = false;
-        btn.textContent = 'Сгенерировать';
+        btn.textContent = 'Создать изображение';
       }
     });
   }
@@ -1553,11 +1615,23 @@
     else if (uParam) state.userId = parseInt(uParam, 10) || 0;
     if (aParam) state.authToken = aParam;
     if (tParam) state.tier = tParam.toUpperCase();
-    if (!state.userId) state.userId = 7926138510;
+
     if ($('userTierBadge')) $('userTierBadge').textContent = state.tier;
 
     // 1. Bind ALL UI controls synchronously so clicks work immediately at 0ms
     bindAllUI();
+
+    if (!state.userId) {
+      $('accessNotice')?.classList.add('hidden');
+      setStatus(false, 'Не выполнен вход');
+      $('farmAccountsList').innerHTML = emptyState('Сначала войдите в приложение', 'Откройте персональную ссылку из вашего Telegram-бота.');
+      $('accountCount').textContent = 'Нет подключения';
+      $('btnAddSessionOpen').disabled = true;
+      $('btnFarmHealth').disabled = true;
+      $('feedList').innerHTML = emptyState('Вход не выполнен', 'Откройте приложение из вашего Telegram-бота.');
+      $('vaultChatsList').innerHTML = emptyState('Вход не выполнен', 'Для доступа к архиву нужна персональная ссылка.');
+      return;
+    }
 
     // Farm sub-tabs switcher
     $('farmSubTabs')?.addEventListener('click', (e) => {

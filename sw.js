@@ -1,5 +1,5 @@
-/* AyuLite C2 - High Performance PWA Service Worker v14.6 */
-const CACHE_NAME = 'ayulite-pwa-v14.6';
+/* AyuLite C2 - High Performance PWA Service Worker v20261129.1 */
+const CACHE_NAME = 'ayulite-pwa-v20261129.1';
 const STATIC_ASSETS = [
   './',
   './index.html',

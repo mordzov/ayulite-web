@@ -12,7 +12,7 @@
 
   <title>AyuLite — ваши аккаунты</title>
 
-  <script src="theme.js?v=20261129.9"></script><link rel="stylesheet" href="style.css?v=20261129.9">
+  <script src="theme.js?v=20261129.10"></script><link rel="stylesheet" href="style.css?v=20261129.10">
 
 <script src="https://telegram.org/js/telegram-web-app.js"></script></head>
 
@@ -52,21 +52,9 @@
 
 
 
-    <nav class="navdock" id="navDock" aria-label="Основная навигация">
+    <nav class="navdock" id="navDock" aria-label="Основная навигация"><button type="button" class="nav-item" data-tab="farm" aria-current="false"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"></rect><path d="M9 17h6M9 7h6"></path></svg><span>Аккаунты</span></button><button type="button" class="nav-item active" data-tab="feed" aria-current="page"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"></path></svg><span>События</span><span class="badge hidden" id="feedUnreadBadge">0</span>
 
-      <button type="button" class="nav-item active" data-tab="feed" aria-current="page"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"></path></svg><span>Лента</span><span class="badge hidden" id="feedUnreadBadge">0</span>
-
-      </button>
-
-      <button type="button" class="nav-item" data-tab="vault" aria-current="false"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h18v12H3zM2 4h20v4H2zM9 12h6"></path></svg><span>Архив</span></button>
-
-      <button type="button" class="nav-item" data-tab="stealth" aria-current="false"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 17h16"></path><circle cx="9" cy="7" r="3"></circle><circle cx="15" cy="17" r="3"></circle></svg><span>Автоматизация</span></button>
-
-      <button type="button" class="nav-item" data-tab="farm" aria-current="false"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"></rect><path d="M9 17h6M9 7h6"></path></svg><span>Аккаунты</span></button>
-
-      <button type="button" class="nav-item" data-tab="system" aria-current="false"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21v-2a8 8 0 0 1 16 0v2"></path></svg><span>Настройки</span></button>
-
-    <div class="nav-foot">Личное пространство<span>Ваши аккаунты Telegram</span></div></nav>
+      </button><button type="button" class="nav-item" data-tab="vault" aria-current="false"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h18v12H3zM2 4h20v4H2zM9 12h6"></path></svg><span>Архив</span></button><button type="button" class="nav-item" data-tab="stealth" aria-current="false"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 17h16"></path><circle cx="9" cy="7" r="3"></circle><circle cx="15" cy="17" r="3"></circle></svg><span>Автоматизация</span></button><button type="button" class="nav-item" data-tab="system" aria-current="false"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21v-2a8 8 0 0 1 16 0v2"></path></svg><span>Настройки</span></button><div class="nav-foot">Личное пространство<span>Ваши аккаунты Telegram</span></div></nav>
 
   <main class="workspace-content" id="workspaceContent"><div class="offline-bar hidden" id="offlineBar">
 
@@ -86,7 +74,7 @@
 
     <div class="access-notice hidden" id="accessNotice" role="status"><strong>Откройте приложение из Telegram</strong><p>Используйте персональную ссылку из вашего бота, чтобы увидеть подключённые аккаунты.</p></div><section class="view" id="view-farm" aria-labelledby="heading-farm">
 
-      <div class="page-head"><div><h1 id="heading-farm">Аккаунты</h1><p>Все ваши подключения к Telegram в одном месте.</p></div><div class="page-actions"><button type="button" class="btn btn-sm" id="btnFarmHealth">Проверить связь</button>
+      <div class="page-head"><div><h1 id="heading-farm">Аккаунты</h1><p>Подключите Telegram и выберите, что сохранять.</p></div><div class="page-actions"><button type="button" class="btn btn-sm" id="btnFarmHealth">Обновить статус</button>
 
             <button type="button" class="btn btn-sm btn-primary" id="btnAddSessionOpen">Подключить аккаунт</button>
 
@@ -102,7 +90,7 @@
 
       <div class="farm-pane active" data-farm-pane="accounts">
 
-        <details class="disclosure"><summary>Первое подключение</summary><div class="disclosure-body"><div class="onboard-steps"><div>1. Подключите свой аккаунт кнопкой выше.</div><div>2. Откройте автоматизацию и выберите правила.</div><div>3. Измените своё тестовое сообщение и проверьте результат в ленте.</div></div><button type="button" class="btn" id="btnOnboardRules">Настроить правила</button></div></details><div class="list-meta"><span>Подключённые аккаунты</span><span id="accountCount">Загрузка…</span></div><div id="farmAccountsList">
+        <div id="accountWelcome" class="account-welcome" hidden><div class="welcome-symbol" aria-hidden="true">＋</div><div><span class="eyebrow">Первый шаг</span><h2>Подключите свой Telegram</h2><p>Введите номер, подтвердите код — затем настройте сохранение сообщений.</p><button type="button" class="btn btn-primary" data-open-add>Подключить аккаунт</button></div></div><div class="list-meta"><span>Подключённые аккаунты</span><span id="accountCount">Загрузка…</span></div><div id="farmAccountsList">
 
           <div class="skeleton skeleton-row"></div>
 
@@ -188,7 +176,7 @@
 
     <section class="view active" id="view-feed" aria-labelledby="heading-feed">
 
-      <div class="status-strip" id="archiveHealth" role="status"></div><div class="page-head feed-heading"><div><h1 id="heading-feed">Лента</h1><p>Последние изменения в ваших чатах.</p></div><div class="page-actions"></div></div><div class="summary-bar" id="feedSummaryBar">
+      <details class="connection-details"><summary>Состояние подключения</summary><div class="status-strip" id="archiveHealth" role="status"></div></details><div class="page-head feed-heading"><div><h1 id="heading-feed">События</h1><p>Последние изменения в ваших чатах.</p></div><div class="page-actions"></div></div><details class="event-statistics"><summary>Статистика событий</summary><div class="summary-bar" id="feedSummaryBar">
 
         <button type="button" class="sum-pill" data-filter="deleted" aria-pressed="false"><span class="sum-n err" id="hudDeleted">0</span><span class="sum-l">Удалено</span></button>
 
@@ -202,7 +190,7 @@
 
 
 
-      <div class="toolbar feed-toolbar">
+      </details><div class="toolbar feed-toolbar">
 
         <input type="search" class="input" id="feedSearchInput" placeholder="Поиск по сообщениям и чатам" style="flex:1;min-width:0;" aria-label="Поиск по сообщениям, именам, чатам...">
 
@@ -248,11 +236,11 @@
 
     <section class="view" id="view-vault" aria-labelledby="heading-vault">
 
-      <div class="page-head"><div><h1 id="heading-vault">Архив</h1><p>Сохранённые сообщения и файлы, сгруппированные по чатам.</p></div><div class="page-actions"></div></div><div class="vault-top">
+      <div class="page-head"><div><h1 id="heading-vault">Архив</h1><p>Сохранённые сообщения и файлы, сгруппированные по чатам.</p></div><div class="page-actions"></div></div><div class="archive-tool-panel"><div class="search-heading">Найти сообщение</div><div class="toolbar"><div class="field"><label for="globalArchiveQuery">Текст</label><input id="globalArchiveQuery" class="input" type="search" placeholder="Введите слово или фразу"></div><details class="search-filters"><summary>Фильтры</summary><div class="field"><label for="globalArchiveSender">Отправитель</label><input id="globalArchiveSender" class="input"></div><div class="field"><label for="globalArchiveFrom">С даты</label><input id="globalArchiveFrom" class="input" type="date"></div><div class="field"><label for="globalArchiveTo">По дату</label><input id="globalArchiveTo" class="input" type="date"></div></details></div><div class="toolbar"><button class="btn btn-primary" id="btnGlobalArchive" type="button">Найти</button><button class="btn" id="btnArchiveMarks" type="button">Избранное</button></div><div id="globalArchiveResults" aria-live="polite"></div></div><div class="vault-top">
 
         <div class="toolbar">
 
-          <input type="search" class="input" id="vaultChatSearch" placeholder="Диалоги" style="flex:1;min-width:0;" aria-label="Найти диалог...">
+          <input type="search" class="input" id="vaultChatSearch" placeholder="Фильтр диалогов" style="flex:1;min-width:0;" aria-label="Найти диалог...">
 
           <span class="tag" id="vaultChatsTotal">0 чатов</span>
 
@@ -262,7 +250,7 @@
 
 
 
-      <div class="archive-tool-panel"><div class="search-heading">Поиск по архиву</div><div class="toolbar"><div class="field"><label for="globalArchiveQuery">Текст</label><input id="globalArchiveQuery" class="input" type="search"></div><details class="search-filters"><summary>Фильтры</summary><div class="field"><label for="globalArchiveSender">Отправитель</label><input id="globalArchiveSender" class="input"></div><div class="field"><label for="globalArchiveFrom">С даты</label><input id="globalArchiveFrom" class="input" type="date"></div><div class="field"><label for="globalArchiveTo">По дату</label><input id="globalArchiveTo" class="input" type="date"></div></details></div><div class="toolbar"><button class="btn btn-primary" id="btnGlobalArchive" type="button">Найти</button><button class="btn" id="btnArchiveMarks" type="button">Избранное</button></div><div id="globalArchiveResults" aria-live="polite"></div></div><div class="card card-flush vault-list-col" id="vaultChatsCard">
+      <div class="card card-flush vault-list-col" id="vaultChatsCard">
 
         <div id="vaultChatsList">
 
@@ -768,7 +756,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="forms.js?v=20261129.9" defer></script><script src="ux.js?v=20261129.9"></script><script src="app.js?v=20261129.9" defer></script><div class="legacy-controls" hidden inert aria-hidden="true"><button type="button" class="tier-btn" id="userTierBadge">Тариф</button>
+  <script src="forms.js?v=20261129.10" defer></script><script src="ux.js?v=20261129.10"></script><script src="app.js?v=20261129.10" defer></script><div class="legacy-controls" hidden inert aria-hidden="true"><button type="button" class="tier-btn" id="userTierBadge">Тариф</button>
 
       <button type="button" class="btn btn-sm" id="btnChatDossier">О чате</button>
 

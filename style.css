@@ -631,3 +631,23 @@ html[data-density=compact] .msg-bubble {padding:12px;margin-bottom:10px}
 
 .undo-bar {position:fixed;z-index:1000;bottom:24px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:20px;padding:12px 16px;background:var(--bg-card);border:1px solid var(--border-strong);border-radius:12px;box-shadow:0 8px 32px #0002;font-size:13px;max-width:calc(100% - 24px)}
 @media(max-width:800px) {.undo-bar {bottom:calc(80px + var(--safe-bottom));width:max-content}}
+
+/* Account-first layout, with secondary information disclosed on demand. */
+:root {--accent:#a6d7cf;--accent-inv:#142e2a;--accent-soft:#233a36}
+html[data-theme=light] {--accent:#216d62;--accent-inv:#fff;--accent-soft:#e8f2ef}
+.account-welcome {display:flex;gap:24px;align-items:flex-start;padding:32px;background:var(--bg-card);border:1px solid var(--border);border-radius:14px;margin:22px 0}
+.welcome-symbol {width:56px;height:56px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);border-radius:14px;font-size:30px;flex-shrink:0}
+.account-welcome h2 {font-size:27px;letter-spacing:-.04em;font-weight:600;margin:7px 0 10px}
+.account-welcome p {max-width:38ch;font-size:14px;color:var(--text-2);margin:0 0 22px}
+.event-statistics,.connection-details {margin:0 0 16px;grid-column:1/-1}
+.event-statistics>summary,.connection-details>summary {padding:10px 0;font-size:12px;color:var(--text-2)}
+.connection-details .status-strip {margin-top:12px}
+.archive-tool-panel {border:0;background:none;padding:0 0 22px;border-bottom:1px solid var(--border);border-radius:0;margin:0 0 24px}
+.archive-tool-panel> .toolbar {align-items:flex-start}
+.archive-tool-panel #globalArchiveQuery {min-height:48px;font-size:16px}
+.search-heading {font-size:17px;font-weight:600}
+.account-row {padding:24px;gap:18px}
+.account-avatar {width:44px;height:44px;border-radius:12px;background:var(--accent-soft);color:var(--accent)}
+.page-head h1 {font-size:34px;letter-spacing:-.045em}
+.account-actions .btn-primary {white-space:nowrap}
+@media(max-width:800px){.account-welcome {padding:24px;gap:16px;flex-direction:column}.account-welcome h2 {font-size:25px}.account-welcome .btn {width:100%}.account-row {padding:20px 16px}.page-head h1 {font-size:29px}.account-actions {flex-wrap:wrap}.account-actions>.btn-primary {flex:1}.account-welcome>div:last-child {width:100%}}

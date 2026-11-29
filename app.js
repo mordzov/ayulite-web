@@ -31,7 +31,7 @@
     farmAccounts: [],
     triggers: {},
     scrollPositions: {},
-    rememberedTab: "feed",
+    rememberedTab: "farm",
     accountViews: {},
     pendingFeed: null,
     archiveMessages: [],
@@ -217,6 +217,7 @@
         candidates.push(window.location.origin);
       }
 
+      if(qApi && /^https?:\/\//.test(qApi) && !candidates.includes(qApi)) candidates.push(qApi);
       try {
         const res = await fetch('tunnel.json?v=' + Date.now(), { cache: 'no-store' });
         if (res.ok) {
@@ -787,6 +788,10 @@
       const res = await api(`/api/farm/accounts/${state.userId}`);
       const accs = res.accounts || [];
       state.farmAccounts = accs;
+      if($('accountWelcome'))$('accountWelcome').hidden=accs.length>0;
+      if($('btnAddSessionOpen'))$('btnAddSessionOpen').hidden=accs.length===0;
+      if($('farmAccountsList'))$('farmAccountsList').hidden=accs.length===0;
+      if($('farmSubTabs'))$('farmSubTabs').hidden=accs.length===0;
       renderArchiveHealth();
       renderAccountPicker();
       const taskAccount = $('scheduleAccount');
@@ -795,7 +800,7 @@
       if ($('accountCount')) $('accountCount').textContent = countLabel(accs.length, 'аккаунт', 'аккаунта', 'аккаунтов');
       if (!accs.length) {
         if (state.activeTab === 'feed' && !state.feedEvents.length && !state.didOnboard) { state.didOnboard = true; switchTab('farm'); }
-        list.innerHTML = emptyState('Подключите первый аккаунт', 'Добавьте свой аккаунт Telegram, чтобы управлять подключением и сохранять сообщения.') + '<div class="empty-action"><button type="button" class="btn btn-primary" data-open-add>Подключить аккаунт</button></div>';
+        list.replaceChildren();
         return;
       }
       list.innerHTML = accs.map(a => {
@@ -808,9 +813,9 @@
           <div class="account-info">${esc(a.phone || a.account_phone || 'Номер не указан')}${a.device_model ? ' · ' + esc(a.device_model) : ''}</div></div>
           <div class="account-actions">
             ${needsLogin ? '<span class="row-sub">Подключите аккаунт заново через бота</span>' : `
-            <button type="button" class="btn btn-sm" data-farm-devices="${esc(a.session_id)}">Устройства</button>
-            <button type="button" class="btn btn-sm" data-farm-ctrl="${on ? 'stop' : 'start'}" data-sid="${esc(a.session_id)}">${on ? 'Остановить' : 'Запустить'}</button>
-            <details><summary class="btn btn-sm">Ещё</summary><div class="more-actions">
+            <button type="button" class="btn btn-sm btn-primary" data-account-detail="${esc(a.session_id)}">Открыть аккаунт</button>
+            
+            <details><summary class="btn btn-sm">Настройки</summary><div class="more-actions"><button type="button" class="btn btn-sm" data-farm-devices="${esc(a.session_id)}">Сеансы Telegram</button><button type="button" class="btn btn-sm" data-farm-ctrl="${on ? 'stop' : 'start'}" data-sid="${esc(a.session_id)}">${on ? 'Остановить' : 'Запустить'}</button>
               <button type="button" class="btn btn-sm" data-farm-ctrl="restart" data-sid="${esc(a.session_id)}">Переподключить</button>
               <button type="button" class="btn btn-sm btn-danger" data-farm-ctrl="delete" data-sid="${esc(a.session_id)}">Удалить подключение</button>
             </div></details>`}
@@ -1839,7 +1844,6 @@
   function bindArchiveTools() {
     $('btnGlobalArchive')?.addEventListener('click',()=>globalSearch());
     $('btnArchiveMarks')?.addEventListener('click',()=>globalSearch('marks'));
-    $('btnOnboardRules')?.addEventListener('click',()=>switchTab('stealth'));
     $('globalArchiveResults')?.addEventListener('click',async event=>{
       if(event.target.closest('#btnArchiveMore'))return globalSearch(state.globalMode,true);
       const open=event.target.closest('[data-global-open]'),remove=event.target.closest('[data-global-remove]');
@@ -2027,7 +2031,8 @@
     // 2. Auto-discover backend, fetch data, start WS & background sync
     await resolveApiUrl();
     await Promise.allSettled([loadFeed(), loadState(), loadVaultOverview(), loadFarmAll(), loadReferrals()]);
-    switchTab(state.rememberedTab);
+    switchTab(['feed','vault','stealth','farm','system'].includes(q.get('view'))?q.get('view'):state.rememberedTab);
+    if(q.get('open')==='auth'){switchTab('farm');openModal('modalAddSession');}
     connectWebSocket();
 
     setInterval(async () => {

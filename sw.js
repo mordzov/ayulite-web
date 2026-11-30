@@ -1,5 +1,5 @@
 /* Cache only public app files. Credentials and API responses never enter CacheStorage. */
-const CACHE_NAME = 'ayulite-pwa-v20261130.19';
+const CACHE_NAME = 'ayulite-pwa-v20261130.20';
 const STATIC_ASSETS = ['./', './index.html', './style.css', './theme.js', './app.js', './forms.js', './ux.js', './automation.js', './profile_lookup.js', './request.js', './product.css'];
 const PUBLIC_PATHS = new Set(STATIC_ASSETS.map(path => new URL(path, self.location.href).pathname));
 

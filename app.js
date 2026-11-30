@@ -1895,18 +1895,17 @@
         const plans = r.plans || [];
         $('storePlansList').innerHTML = plans.map(p => {
           const tierId = p.id || p.key || 'pro';
-          const stars30 = p.stars_30 ?? p.stars ?? 0;
-          const foreverBtn = p.stars_forever
-            ? `<button type="button" class="btn btn-sm" data-buy-plan="${esc(tierId)}" data-buy-days="9999">${p.stars_forever} ⭐ ∞</button>`
-            : '';
+          const prices = p.prices || {30: p.stars_30};
+          const buttons = [7, 15, 30].filter(days => Number(prices[days]) > 0).map(days =>
+            `<button type="button" class="btn btn-sm ${days === 30 ? 'btn-primary' : ''}" data-buy-plan="${esc(tierId)}" data-buy-days="${days}">${esc(prices[days])} ⭐ / ${days} дн.</button>`
+          ).join('');
           return `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
             <div style="min-width:0;flex:1;">
               <div class="row-title">${esc(p.name)} • ${p.workers || 1} акк.</div>
               <div class="row-sub">${esc((p.features || []).slice(0, 2).join(', '))}</div>
             </div>
             <div style="display:flex;gap:6px;flex-shrink:0;">
-              <button type="button" class="btn btn-sm btn-primary" data-buy-plan="${esc(tierId)}" data-buy-days="30">${stars30} ⭐ / 30д</button>
-              ${foreverBtn}
+              ${buttons}
             </div>
           </div>`;
         }).join('');

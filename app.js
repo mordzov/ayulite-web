@@ -754,13 +754,15 @@
       const data = await api(scopedPath(`/api/state/${state.userId}`));
       if (requestId !== state.stateRequest) return;
       state.settingsReady = true;
+      state.tierRank = Number(data.tier?.rank || 0);
+      $('btnOpenFakeshot').textContent = state.tierRank >= 2 ? 'Конструктор переписок' : 'Конструктор переписок · Premium';
       $('settingsLoadError')?.remove();
       updateScopeNote();
       if ($('planName')) $('planName').textContent = data.tier?.name || 'Базовый';
       if ($('planUsage')) $('planUsage').textContent = `${countLabel(state.farmAccounts.length, 'аккаунт', 'аккаунта', 'аккаунтов')} из ${data.tier?.max_workers >= 999 ? '∞' : data.tier?.max_workers ?? '—'} · ${data.tier?.expires_display || 'Срок не указан'}`;
       if (data.tier) {
         const key = String(data.tier.key || '').toLowerCase();
-        state.tier = ({ creator: 'Владелец', owner: 'Владелец', pro: 'Pro', premium: 'Premium', ultimate: 'Ultimate', none: 'Базовый' })[key] || data.tier.name || 'Тариф';
+        state.tier = ({ creator: 'Владелец', owner: 'Владелец', pro: 'Pro', premium: 'Premium', ultimate: 'Premium', none: 'Базовый' })[key] || data.tier.name || 'Тариф';
         if ($('userTierBadge')) $('userTierBadge').textContent = state.tier;
         if ($('opTierBadge')) $('opTierBadge').textContent = state.tier;
       }
@@ -771,7 +773,17 @@
           if (sw.dataset.saving) return;
           sw.checked = state.triggers[k] === true;
           sw.indeterminate = state.triggers[k] === null;
-          sw.disabled = !data.workers_list?.some(w => w.id !== 'default');
+          const premiumOnly = ['auto_ttl','silent_ear','stealth_typing','voip_guard'].includes(k);
+          const locked = premiumOnly && Number(data.tier?.rank || 0) < 2;
+          sw.disabled = locked || !data.workers_list?.some(w => w.id !== 'default');
+          let marker = sw.closest('.row').querySelector('.tier-feature-label');
+          if (locked && !marker) {
+            marker = document.createElement('span');
+            marker.className = 'tier-feature-label tag';
+            marker.textContent = 'Premium';
+            sw.closest('.row').querySelector('div').append(marker);
+          }
+          if (!locked) marker?.remove();
           sw.closest('.row').classList.toggle('is-enabled', sw.checked);
           sw.title = sw.indeterminate ? 'У аккаунтов разные настройки' : '';
           sw.setAttribute('aria-checked', sw.indeterminate ? 'mixed' : String(sw.checked));
@@ -1569,7 +1581,7 @@
         sw.setAttribute('aria-checked',wasMixed?'mixed':String(!val));
         feedback.textContent = 'Не сохранено. Повторите попытку';
         toast(err.message, 'err');
-      } finally { delete sw.dataset.saving;sw.disabled=!state.settingsReady||!state.farmAccounts.length; }
+      } finally { delete sw.dataset.saving;sw.disabled=!state.settingsReady||!state.farmAccounts.length||(['auto_ttl','silent_ear','stealth_typing','voip_guard'].includes(name)&&state.tierRank<2); }
     });
 
     // Online Tracker & Recon
@@ -2013,7 +2025,7 @@
         ${m.reply_text?`<div class="form-note">Ответ: ${esc(m.reply_text)}</div>`:''}</div>`).join('');
       scheduleScenePreview();
     }
-    $('btnOpenFakeshot')?.addEventListener('click',()=>{renderFakeMsgs();openModal('modalFakeshot');});
+    $('btnOpenFakeshot')?.addEventListener('click',()=>{if(state.tierRank<2){openStoreModal();return;}renderFakeMsgs();openModal('modalFakeshot');});
     for(const id of ['fakeTitle','fakeSubtitle','fakeTime','fakeBattery','fakePlatform','fakeTheme','fakeVerified','fakeIsland','fakeTextSize','fakeJump','fakeInputMode']) {
       $(id)?.addEventListener('input',scheduleScenePreview);
     }

@@ -190,6 +190,39 @@
     document.body.appendChild(el);
   }
 
+  function showConnectionSetup(payload) {
+    let el = $('connectionSetupOverlay');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'connectionSetupOverlay';
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-modal', 'true');
+      el.setAttribute('aria-labelledby', 'connectionSetupTitle');
+      el.style.cssText = 'position:fixed;inset:0;z-index:9998;background:var(--bg, #151619);display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto;';
+      el.innerHTML = `<div class="card" style="max-width:420px;padding:24px;">
+        <h2 id="connectionSetupTitle">Завершите подключение</h2>
+        <p>Для работы нужны Userbot и автоматизация чатов одного Telegram-аккаунта.</p>
+        <p id="connectionSetupStatus" role="status"></p>
+        <p>Откройте чат с этим ботом и отправьте <b>/connections</b>. Там доступны подключение и проверка обоих шагов.</p>
+        <button type="button" class="btn btn-primary" id="connectionSetupRetry">Проверить подключения</button>
+      </div>`;
+      document.body.appendChild(el);
+      $('connectionSetupRetry').onclick = async () => {
+        const button = $('connectionSetupRetry');
+        button.disabled = true;
+        try {
+          const result = await api('/api/connections');
+          if (result.connections?.ready) window.location.reload();
+          else showConnectionSetup(result);
+        } catch (_) { $('connectionSetupStatus').textContent = 'Не удалось проверить. Повторите попытку.'; }
+        finally { button.disabled = false; }
+      };
+      $('connectionSetupRetry').focus();
+    }
+    const c = payload.connections || {};
+    $('connectionSetupStatus').textContent = `Userbot: ${c.userbot ? 'подключён' : 'нужно подключить'}. Автоматизация чатов: ${c.business ? 'подключена' : 'нужно подключить'}.`;
+  }
+
   /* ================= API Discovery & Fetch ================= */
   async function pingBase(url, timeoutMs = 2800) {
     if (!url || !url.startsWith('http')) return null;
@@ -281,7 +314,9 @@
       const res = await fetch(full, opts);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
+        if (res.status === 413 && path.includes('/chat/fakeshot')) err.message='Макет слишком большой. Уменьшите число или размер фотографий.';
         if (res.status === 401) $('accessNotice')?.classList.remove('hidden');
+        if (err.status === 'connections_required') showConnectionSetup(err);
         if (err.status === 'locked') showLockScreen(err.message || 'Бот временно недоступен.');
         if (res.status >= 500) {
           setStatus(false, 'Offline');
@@ -384,6 +419,7 @@
     if(['all','deleted','edited','ttl','reactions','media'].includes(remembered?.filter))state.activeFilter=remembered.filter;else state.activeFilter='all';
     document.querySelectorAll('#feedFilterChips [data-filter],#feedSummaryBar [data-filter]').forEach(b=>{b.classList.toggle('active',b.dataset.filter===state.activeFilter);b.setAttribute('aria-pressed',String(b.dataset.filter===state.activeFilter));});
     state.selectedSessionId = sessionId || '';
+    document.dispatchEvent(new CustomEvent('ayulite:account'));
     window.AyuUX?.clearSelection();
     state.archiveSearchRequest++;
     state.globalResults = [];
@@ -925,7 +961,8 @@
     state.ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
-        if (msg.type === 'new_intercept' || msg.type === 'message_edited' || msg.type === 'message_deleted' || msg.type === 'keyword_trap_hit') {
+        if (msg.type === 'reaction_event' && msg.data) document.dispatchEvent(new CustomEvent('ayulite:reaction', {detail:msg.data}));
+        if (msg.type === 'reaction_event' || msg.type === 'new_intercept' || msg.type === 'message_edited' || msg.type === 'message_deleted' || msg.type === 'keyword_trap_hit') {
           const item = msg.data || msg;
           if (state.selectedSessionId && item.session_id !== state.selectedSessionId) { loadFeed(); return; }
           applyFeed([item, ...(state.pendingFeed || state.feedEvents)].slice(0, 120));
@@ -1723,54 +1760,135 @@
     });
 
     // Fakeshot Studio
-    function renderFakeMsgs() {
-      const list = $('fakeMsgList');
-      if (!list) return;
-      list.innerHTML = state.fakeMessages.map((m, idx) => `
-        <div class="row" style="padding:5px 0;">
-          <span><b>${m.is_out ? 'Я' : 'Цель'}:</b> ${esc(m.text)}</span>
-          <button type="button" class="btn btn-sm btn-danger" data-fake-del="${idx}"></button>
-        </div>
-      `).join('');
+    let previewTimer, previewSequence=0, scenePhoto="";
+    function scenePayload(preview=false) {
+      return {preview,avatar_base64:($('fakeResolvedAv')?.src||'').startsWith('data:image')?$('fakeResolvedAv').src:'',title:($('fakeTitle')?.value||'Собеседник').trim(),
+        subtitle:($('fakeSubtitle')?.value||'').trim(),time_header:$('fakeTime').value||'9:41',
+        battery_pct:Number($('fakeBattery').value||86),platform:$('fakePlatform').value,
+        theme:$('fakeTheme').value,is_verified:$('fakeVerified').checked,
+        dynamic_island:false,text_size:Number($('fakeTextSize').value),show_jump:$('fakeJump').checked,input_mode:$('fakeInputMode').value,messages:state.fakeMessages};
     }
-    $('btnOpenFakeshot')?.addEventListener('click', () => { renderFakeMsgs(); openModal('modalFakeshot'); });
-    $('btnFakeLookup')?.addEventListener('click', async () => {
-      const target = ($('fakeTargetUser')?.value || '').trim();
-      if (!target) { toast('Введите ID или @username', 'err'); return; }
-      const btn = $('btnFakeLookup');
-      btn.disabled = true;
-      btn.textContent = '...';
-      try {
-        const res = await api(`/api/chat/resolve_user/${state.userId}/${encodeURIComponent(target)}`);
-        if ($('fakeTitle')) $('fakeTitle').value = res.title || '';
-        if ($('fakeSubtitle')) $('fakeSubtitle').value = res.subtitle || '';
-        if ($('fakeVerified')) $('fakeVerified').checked = Boolean(res.verified);
-        if ($('fakeResolvedProfile')) {
-          $('fakeResolvedProfile').classList.remove('hidden');
-          $('fakeResolvedName').textContent = res.title || target;
-          $('fakeResolvedSub').textContent = res.subtitle || '';
-          if ($('fakeResolvedAv')) {
-            $('fakeResolvedAv').src = res.avatar_data || '';
-            $('fakeResolvedAv').style.display = res.avatar_data ? 'block' : 'none';
-          }
+    function scheduleScenePreview() {
+      clearTimeout(previewTimer);
+      const sequence=++previewSequence;
+      $('fakePreviewWrap').style.display='none';
+      $('fakePreviewImg').removeAttribute('src');
+      $('fakeDownloadLink').removeAttribute('href');
+      $('fakePreviewStatus').textContent='Обновление…';
+      previewTimer=setTimeout(async()=>{
+        if (!state.fakeMessages.length) {
+          $('fakeLivePreview').srcdoc='';$('fakePreviewStatus').textContent='Добавьте сообщение';return;
         }
-        toast('Профиль подгружен', 'ok');
-      } catch (err) { toast(err.message, 'err'); } finally {
-        btn.disabled = false;
-        btn.textContent = 'Найти';
+        try {
+          const result=await api('/api/chat/fakeshot',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(scenePayload(true))});
+          if(sequence!==previewSequence)return;
+          $('fakeLivePreview').srcdoc=result.html;
+          $('fakeLivePreview').style.width=result.width+'px';
+          $('fakeLivePreview').parentElement.style.width=(result.width*.5)+'px';
+          $('fakeLivePreview').style.height=result.height+'px';
+          $('fakePreviewStatus').textContent='Готово';
+        } catch(error) { if(sequence===previewSequence)$('fakePreviewStatus').textContent=error.message; }
+      },500);
+    }
+    function renderFakeMsgs() {
+      const list=$('fakeMsgList');if(!list)return;
+      list.innerHTML=state.fakeMessages.map((m,idx)=>`<div class="studio-message">
+        <div class="studio-message-head"><strong>${m.is_out?'Я':'Собеседник'}</strong><span>${esc(m.time)}</span><div>
+        <button type="button" class="btn btn-sm" data-fake-move="${idx}" data-direction="-1" aria-label="Поднять сообщение" ${idx===0?'disabled':''}>↑</button>
+        <button type="button" class="btn btn-sm" data-fake-move="${idx}" data-direction="1" aria-label="Опустить сообщение" ${idx===state.fakeMessages.length-1?'disabled':''}>↓</button>
+        <button type="button" class="btn btn-sm" data-fake-del="${idx}">Удалить</button></div></div>
+        <textarea class="input" data-fake-edit="${idx}" aria-label="Текст сообщения ${idx+1}" rows="2">${esc(m.text)}</textarea>
+        ${m.reply_text?`<div class="form-note">Ответ: ${esc(m.reply_text)}</div>`:''}</div>`).join('');
+      scheduleScenePreview();
+    }
+    $('btnOpenFakeshot')?.addEventListener('click',()=>{renderFakeMsgs();openModal('modalFakeshot');});
+    for(const id of ['fakeTitle','fakeSubtitle','fakeTime','fakeBattery','fakePlatform','fakeTheme','fakeVerified','fakeIsland','fakeTextSize','fakeJump','fakeInputMode']) {
+      $(id)?.addEventListener('input',scheduleScenePreview);
+    }
+    $('fakePlatform')?.addEventListener('change',()=>{
+      $('fakeJump').checked=$('fakePlatform').value==='ios';
+      scheduleScenePreview();
+    });
+    $('fakeMsgList')?.addEventListener('input',event=>{
+      const input=event.target.closest('[data-fake-edit]');if(!input)return;
+      state.fakeMessages[Number(input.dataset.fakeEdit)].text=input.value;scheduleScenePreview();
+    });
+    $('fakeMsgList')?.addEventListener('click',event=>{
+      const button=event.target.closest('[data-fake-move]');if(!button)return;
+      const from=Number(button.dataset.fakeMove),to=from+Number(button.dataset.direction);
+      if(to<0||to>=state.fakeMessages.length)return;
+      [state.fakeMessages[from],state.fakeMessages[to]]=[state.fakeMessages[to],state.fakeMessages[from]];renderFakeMsgs();
+    });
+    let autoProfileFields={};
+    const profileLookup=window.AyuProfileLookup.create({
+      resolve:(target,session,signal)=>api(`/api/chat/resolve_user/${state.userId}/${encodeURIComponent(target)}${session?'?session_id='+encodeURIComponent(session):''}`,{signal}),
+      clear:()=>{
+        for(const [id,value] of Object.entries(autoProfileFields)) {
+          const field=$(id);if(!field)continue;
+          if(id==='fakeVerified'){if(field.checked===value)field.checked=false;}
+          else if(field.value===value)field.value='';
+        }
+        autoProfileFields={};
+        $('fakeResolvedAv').removeAttribute('src');
+        $('fakeResolvedAv').style.display='none';
+        $('fakeResolvedProfile').classList.add('hidden');
+        scheduleScenePreview();
+      },
+      apply:res=>{
+        let subtitle=res.subtitle||'';
+        if(res.status_kind==='offline'&&res.last_seen) {
+          const stamp=new Date(res.last_seen);
+          if(!Number.isNaN(stamp.getTime()))subtitle='был(а) '+stamp.toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+        }
+        $('fakeTitle').value=res.title||'';
+        $('fakeSubtitle').value=subtitle;
+        $('fakeVerified').checked=Boolean(res.verified);
+        autoProfileFields={fakeTitle:$('fakeTitle').value,fakeSubtitle:subtitle,fakeVerified:$('fakeVerified').checked};
+        $('fakeResolvedProfile').classList.remove('hidden');
+        $('fakeResolvedName').textContent=res.title||'Пользователь';
+        $('fakeResolvedSub').textContent=[res.username?'@'+res.username:'ID '+res.id,subtitle||'Статус недоступен',res.premium?'Premium':''].filter(Boolean).join(' · ');
+        if(res.avatar_data)$('fakeResolvedAv').src=res.avatar_data;
+        else $('fakeResolvedAv').removeAttribute('src');
+        $('fakeResolvedAv').style.display=res.avatar_data?'block':'none';
+        scheduleScenePreview();
+      },
+      status:(kind,message)=>{
+        $('fakeLookupStatus').textContent=message;
+        $('fakeLookupStatus').dataset.state=kind;
+        $('fakeResolvedProfile').setAttribute('aria-busy',String(kind==='loading'));
       }
+    });
+    const profileInput=()=>profileLookup.input($('fakeTargetUser').value,state.selectedSessionId);
+    $('fakeTargetUser')?.addEventListener('input',profileInput);
+    $('fakeTargetUser')?.addEventListener('keydown',event=>{
+      if(event.key==='Enter'){event.preventDefault();profileLookup.refresh($('fakeTargetUser').value,state.selectedSessionId).catch(()=>{});}
+    });
+    $('btnFakeLookup')?.addEventListener('click',()=>profileLookup.refresh($('fakeTargetUser').value,state.selectedSessionId).catch(()=>{}));
+    document.addEventListener('ayulite:account',profileInput);
+    $('fakePhoto')?.addEventListener('change',async event=>{
+      scenePhoto='';const file=event.target.files?.[0];if(!file)return;
+      if(file.size>512*1024||!['image/png','image/jpeg','image/webp'].includes(file.type)) {
+        event.target.value='';toast('Выберите PNG, JPEG или WebP размером до 512 КБ.','err');return;
+      }
+      scenePhoto=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Не удалось открыть фото'));reader.readAsDataURL(file);}).catch(error=>{toast(error.message,'err');return '';});
     });
     $('btnFakeAddMsg')?.addEventListener('click', () => {
       const txt = ($('fakeMsgText')?.value || '').trim();
-      if (!txt) return;
+      if (!txt && !scenePhoto && !['voice','file'].includes($('fakeKind').value)) return;
+      if(state.fakeMessages.length>=80)return toast('В одном макете может быть до 80 сообщений.','err');
       const isOut = ($('fakeMsgSide')?.value || 'in') === 'out';
         state.fakeMessages.push({
           sender: isOut ? 'me' : ($('fakeTitle')?.value || 'Собеседник'),
           text: txt,
           is_out: isOut,
+          image_data:scenePhoto,kind:$('fakeKind').value,file_name:$('fakeFileName').value,file_size:$('fakeFileSize').value,duration:$('fakeDuration').value.trim(),
+          reply_text:$('fakeReplyText').value.trim(),reply_name:$('fakeReplyName').value.trim(),
+          reactions:$('fakeReactions').value.trim().split(/\s+/).filter(Boolean),
+          edited:$('fakeEdited').checked,delivery:$('fakeDelivery').value,
           time: ($('fakeMsgTime')?.value || $('fakeTime')?.value || '13:22').trim()
         });
       $('fakeMsgText').value = '';
+      scenePhoto='';$('fakePhoto').value='';
       renderFakeMsgs();
     });
     $('fakeMsgList')?.addEventListener('click', (e) => {
@@ -1784,24 +1902,14 @@
       btn.disabled = true;
       btn.textContent = 'Рендер...';
       try {
+        await profileLookup.ensure($('fakeTargetUser').value,state.selectedSessionId);
+        const renderedSequence=previewSequence;
         const r = await api('/api/chat/fakeshot', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            user_id: state.userId,
-            target_user: ($('fakeTargetUser')?.value || '').trim(),
-            avatar_base64: ($('fakeResolvedAv')?.src || '').startsWith('data:image') ? $('fakeResolvedAv').src : '',
-            title: ($('fakeTitle')?.value || '').trim(),
-            subtitle: ($('fakeSubtitle')?.value || '').trim(),
-            time_header: $('fakeTime')?.value || '13:22',
-            battery_pct: Number($('fakeBattery')?.value || 86),
-            platform: $('fakePlatform')?.value || 'ios',
-            theme: $('fakeTheme')?.value || 'dark_blue',
-            is_verified: Boolean($('fakeVerified')?.checked),
-            send_to_saved: Boolean($('fakeSendToSaved')?.checked),
-            messages: state.fakeMessages
-          })
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({...scenePayload(false),user_id:state.userId,
+            send_to_saved:Boolean($('fakeSendToSaved')?.checked),auto_height:Boolean($('fakeLong').checked)})
         });
+        if(renderedSequence!==previewSequence)throw new Error('Макет изменился во время создания. Нажмите «Создать изображение» ещё раз');
         if (r.image_data) {
           $('fakePreviewImg').src = r.image_data;
           $('fakeDownloadLink').href = r.image_data;
@@ -1995,6 +2103,8 @@
 
     // 1. Bind ALL UI controls synchronously so clicks work immediately at 0ms
     bindAllUI();
+    window.AyuAutomation?.mount({api,session:()=>state.selectedSessionId || (state.farmAccounts.length===1?state.farmAccounts[0].session_id:''),toast,
+      download:path=>{const anchor=document.createElement('a');anchor.href=mediaUrl(path);anchor.download='AyuLite-archive.zip';anchor.click();}});
     bindRefinedUI();
     bindArchiveTools();
     bindLoginFlow();

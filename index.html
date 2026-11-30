@@ -12,7 +12,7 @@
 
   <title>AyuLite — ваши аккаунты</title>
 
-  <script src="theme.js?v=20261129.10"></script><link rel="stylesheet" href="style.css?v=20261129.10">
+  <script src="theme.js?v=20261130.15"></script><link rel="stylesheet" href="style.css?v=20261130.15">
 
 <script src="https://telegram.org/js/telegram-web-app.js"></script></head>
 
@@ -316,7 +316,24 @@
     <section class="view" id="view-stealth" aria-labelledby="heading-stealth">
 
       <div class="page-head"><div><h1 id="heading-stealth">Автоматизация</h1><p>Правила и задачи для ваших аккаунтов.</p></div><div class="page-actions"></div></div><div class="scope-note" id="ruleScopeNote" role="status">Выберите аккаунт вверху. Без выбора изменения применяются ко всем аккаунтам.</div>
-<div class="section-tabs" role="group" aria-label="Раздел автоматизации"><button type="button" class="active" data-auto-tab="rules" aria-pressed="true">Правила</button><button type="button" data-auto-tab="tasks" aria-pressed="false">Задачи</button></div>
+<div class="section-tabs" role="group" aria-label="Раздел автоматизации"><button type="button" class="active" data-auto-tab="rules" aria-pressed="true">Правила</button><button type="button" data-auto-tab="tasks" aria-pressed="false">Задачи</button><button type="button" data-auto-tab="sync" aria-pressed="false">Каналы</button><button type="button" data-auto-tab="reactions" aria-pressed="false">Реакции</button></div>
+<div id="auto-sync" class="auto-pane" hidden>
+  <div class="sync-intro"><span class="eyebrow">Подключите один раз</span><h2>Канал становится вашим архивом</h2><p>История загрузится в фоне. Новые публикации будут добавляться автоматически, пока задача включена.</p></div>
+  <div class="card sync-create">
+    <div class="field"><label for="syncSource">Канал или группа</label><input id="syncSource" class="input" placeholder="@канал, ссылка t.me или ID"><button class="btn" type="button" id="btnSyncSources">Выбрать из моих чатов</button><div id="syncSourceList"></div></div>
+    <div class="field"><label for="syncMode">С чего начать</label><select class="input" id="syncMode"><option value="recent">Последние 100 сообщений</option><option value="all">Вся доступная история</option><option value="new">Только новые публикации</option></select></div>
+    <div class="sync-options"><label><input id="syncMedia" type="checkbox" checked> С файлами и медиа</label><label><input id="syncFollow" type="checkbox" checked> Автоматически добавлять новые</label></div>
+    <p class="form-note">Доступные аккаунту группы и каналы с разрешённым сохранением. До 2 ГБ на задачу, файл до 128 МБ, до 50 000 сообщений. Крупные файлы будут отмечены как пропущенные.</p>
+    <button class="btn btn-primary" type="button" id="btnSyncCreate">Подключить к архиву</button>
+  </div>
+  <div class="sec-head"><span>Мои источники</span><button class="btn btn-sm" id="btnSyncRefresh" type="button">Обновить</button></div><div id="syncJobsList" aria-live="polite"></div>
+</div>
+<div id="auto-reactions" class="auto-pane" hidden>
+  <div class="sync-intro"><span class="eyebrow">История остаётся</span><h2>Поставил. Передумал. Сохранилось.</h2><p>Реакции на ваши сообщения в выбранной области сохранения. Снятие реакции добавляет запись в историю.</p></div>
+  <div class="toolbar"><div class="field flex1"><label for="reactionQuery">Найти среди загруженных событий</label><input class="input" id="reactionQuery" type="search" placeholder="Имя, чат, текст или реакция"></div><button class="btn" id="btnReactionRefresh" type="button">Обновить</button></div>
+  <p class="form-note">Время — момент фиксации. Автор отображается, если Telegram его раскрывает. События во время отсутствия связи могут быть неполными.</p>
+  <div id="reactionHistoryList" aria-live="polite"></div><button type="button" class="btn" id="btnReactionMore" hidden>Ещё события</button>
+</div>
 <div id="auto-rules" class="auto-pane"><div class="sec-head"><span class="sec-title">Сохранение</span></div>
 
       <div class="card card-flush">
@@ -614,12 +631,13 @@
 
         <p class="form-note">Макет — созданное изображение, а не настоящая переписка.</p><div class="toolbar" style="margin-bottom:0;">
 
-          <div class="field flex1"><label for="fakeTargetUser">Профиль</label><input type="text" class="input flex1" id="fakeTargetUser" placeholder="ID или @username (загрузить имя и фото)" aria-label="Профиль">
+          <div class="field flex1"><label for="fakeTargetUser">Профиль</label><input type="text" class="input flex1" id="fakeTargetUser" placeholder="ID, @username или t.me/username" autocomplete="off" spellcheck="false" aria-describedby="fakeLookupStatus" aria-label="Профиль">
 
           </div><button type="button" class="btn btn-sm btn-primary" id="btnFakeLookup">Найти</button>
 
         </div>
 
+        <p id="fakeLookupStatus" class="form-note" role="status" aria-live="polite">Профиль загрузится автоматически после ввода.</p>
         <div id="fakeResolvedProfile" class="hidden" style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,0.04);border:1px solid var(--border);">
 
           <img id="fakeResolvedAv" src="" alt="" style="width:34px;height:34px;border-radius:50%;object-fit:cover;">
@@ -644,9 +662,9 @@
 
           <div class="field"><label for="fakePlatform">Устройство</label><select class="input" id="fakePlatform" aria-label="Устройство">
 
-            <option value="ios">iPhone (Liquid Glass)</option>
+            <option value="ios">Telegram iOS · 591 × 1280</option>
 
-            <option value="android">Android</option>
+            <option value="android">Telegram Android · 576 × 1280</option>
 
           </select>
 
@@ -654,9 +672,9 @@
 
             <option value="dark_blue">Тёмная (Telegram)</option>
 
-            <option value="oled">OLED Чёрная</option>
+            <option value="light">Светлая (Telegram)</option><option value="oled">OLED Чёрная</option>
 
-            <option value="purple">Фиолетовая</option>
+            <option value="purple" selected>Градиент как в образцах</option>
 
           </select>
 
@@ -674,7 +692,7 @@
 
           <div class="toolbar">
 
-            <div class="field flex1"><label for="fakeMsgText">Текст сообщения</label><input type="text" class="input flex1" id="fakeMsgText" placeholder="Текст сообщения..." aria-label="Текст сообщения">
+            <div class="field flex1"><label for="fakeMsgText">Текст сообщения</label><textarea class="input flex1" id="fakeMsgText" rows="2" placeholder="Текст сообщения..." aria-label="Текст сообщения"></textarea>
 
             </div><div class="field" style="width:68px;"><label for="fakeMsgTime">Время сообщения</label><input type="text" class="input" id="fakeMsgTime" value="13:22" placeholder="Время" title="Время сообщения" aria-label="Время сообщения">
 
@@ -694,6 +712,24 @@
 
         </div>
 
+        <div class="studio-extra">
+          <div class="field"><label for="fakeReplyName">Ответ кому</label><input class="input" id="fakeReplyName" maxlength="80" placeholder="Имя автора цитаты"></div>
+          <div class="field"><label for="fakeReplyText">Цитата в новом сообщении</label><input class="input" id="fakeReplyText" maxlength="300" placeholder="Необязательно"></div>
+          <div class="field"><label for="fakeReactions">Реакции через пробел</label><input class="input" id="fakeReactions" maxlength="60" placeholder="❤️ 👍"></div>
+          <div class="field"><label for="fakeDelivery">Статус нового сообщения</label><select class="input" id="fakeDelivery"><option value="read">Прочитано</option><option value="sent">Доставлено</option><option value="pending">Отправляется</option></select></div>
+          <label><input type="checkbox" id="fakeEdited"> Отметка «изменено»</label>
+          <input type="checkbox" id="fakeIsland" hidden disabled>
+          <label><input type="checkbox" id="fakeLong"> Длинный скриншот</label>
+          <label><input type="checkbox" id="fakeJump" checked> Кнопка перехода вниз</label>
+          <div class="field"><label for="fakeTextSize">Размер текста</label><select id="fakeTextSize" class="input"><option value="0">Как в образце устройства</option><option value="22">22</option><option value="24">24</option><option value="26">26</option><option value="28">28</option><option value="30">30</option><option value="32">32</option></select></div>
+          <div class="field"><label for="fakeInputMode">Правая кнопка ввода Android</label><select id="fakeInputMode" class="input"><option value="video">Видеосообщение</option><option value="voice">Микрофон</option></select></div>
+          <div class="field"><label for="fakeFileName">Название документа</label><input id="fakeFileName" class="input" maxlength="100" value="Документ.txt"></div>
+          <div class="field"><label for="fakeFileSize">Подпись документа</label><input id="fakeFileSize" class="input" maxlength="80" value="25,8 КБ TXT"></div>
+          <div class="field"><label for="fakeKind">Тип нового сообщения</label><select class="input" id="fakeKind"><option value="text">Текст или фото</option><option value="voice">Голосовое</option><option value="file">Документ</option></select></div>
+          <div class="field"><label for="fakeDuration">Длительность голосового</label><input class="input" id="fakeDuration" value="0:12" maxlength="6"></div>
+          <div class="field"><label for="fakePhoto">Фото в новом сообщении (до 512 КБ)</label><input class="input" id="fakePhoto" type="file" accept="image/png,image/jpeg,image/webp"></div>
+        </div>
+        <div class="studio-preview"><div class="sec-head"><span>Предпросмотр</span><span id="fakePreviewStatus" role="status">Обновляется автоматически</span></div><div class="studio-device"><iframe id="fakeLivePreview" title="Предпросмотр макета переписки" sandbox="allow-scripts" scrolling="no"></iframe></div></div>
         <button type="button" class="btn btn-primary btn-block" id="btnFakeRender">Создать изображение</button>
 
         <div id="fakePreviewWrap" style="display:none;text-align:center;margin-top:8px;">
@@ -756,7 +792,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="forms.js?v=20261129.10" defer></script><script src="ux.js?v=20261129.10"></script><script src="app.js?v=20261129.10" defer></script><div class="legacy-controls" hidden inert aria-hidden="true"><button type="button" class="tier-btn" id="userTierBadge">Тариф</button>
+  <script src="forms.js?v=20261130.15" defer></script><script src="ux.js?v=20261130.15"></script><script src="automation.js?v=20261130.15" defer></script><script src="profile_lookup.js?v=20261130.15" defer></script><script src="app.js?v=20261130.15" defer></script><div class="legacy-controls" hidden inert aria-hidden="true"><button type="button" class="tier-btn" id="userTierBadge">Тариф</button>
 
       <button type="button" class="btn btn-sm" id="btnChatDossier">О чате</button>
 

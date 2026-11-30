@@ -16,12 +16,16 @@
     selectedSessionId: '',
     visibleEvents: [],
     feedRequest: 0,
+    eventChat: null,
+    eventReturn: null,
     vaultRequest: 0,
     chatRequest: 0,
     searchQuery: '',
     dateFrom: '',
     dateTo: '',
-    unreadCount: 0,
+    viewedEvents: new Set(),
+    feedRefreshTimer: null,
+    topicRequest: 0,
     feedEvents: [],
     vaultChats: [],
     vaultFilter: '',
@@ -31,7 +35,8 @@
     farmAccounts: [],
     triggers: {},
     scrollPositions: {},
-    rememberedTab: "farm",
+    accountsLoaded: false,
+    settingsReady: false,
     accountViews: {},
     pendingFeed: null,
     archiveMessages: [],
@@ -104,7 +109,7 @@
     const bar = $('offlineBar');
     if (chip) chip.className = 'status-chip ' + (online ? 'online' : 'offline');
     if (dot) dot.className = 'dot ' + (online ? 'ok' : 'err');
-    if (txt) { txt.textContent = online ? 'В сети' : (label === 'Не выполнен вход' ? label : 'Нет связи'); txt.title = label || ''; }
+    if (txt) { txt.textContent = online ? 'Связь есть' : (label === 'Не выполнен вход' ? label : 'Нет связи'); txt.title = label || ''; }
     if (bar) bar.classList.toggle('hidden', online || label === 'Не выполнен вход');
   }
 
@@ -124,8 +129,9 @@
     modal.setAttribute('aria-hidden', 'false');
     document.body.classList.add('modal-open');
     document.querySelector('.shell').inert = true;
-    const first = modal.querySelector('input:not([type="checkbox"]),textarea,select') || modal.querySelector('.modal-body button,[data-close-modal]');
-    requestAnimationFrame(() => first?.focus());
+    const first = id === 'modalFakeshot' ? modal.querySelector('[data-close-modal]') :
+      modal.querySelector('input:not([type="checkbox"]),textarea,select') || modal.querySelector('.modal-body button,[data-close-modal]');
+    requestAnimationFrame(() => first?.focus({preventScroll: id === 'modalFakeshot'}));
     haptic('light');
   }
 
@@ -260,7 +266,7 @@
       } catch (_) {}
 
       if (qApi && qApi.startsWith('http') && !candidates.includes(qApi)) candidates.push(qApi);
-      const cached = localStorage.getItem('ayulite_api_url');
+      const cached = readPreference('ayulite_api_url');
       if (cached && cached.startsWith('http') && !candidates.includes(cached)) candidates.push(cached);
 
       for (const cand of candidates) {
@@ -268,7 +274,7 @@
         if (hit) {
           const changed = state.apiUrl !== hit.url;
           state.apiUrl = hit.url;
-          localStorage.setItem('ayulite_api_url', hit.url);
+          writePreference('ayulite_api_url', hit.url);
           setStatus(true, `${hit.ms}ms`);
           if (changed) connectWebSocket();
           return true;
@@ -311,23 +317,22 @@
     const t0 = performance.now();
 
     try {
-      const res = await fetch(full, opts);
+      const {response:res,body}=await window.AyuRequest.request(full,opts);
+      let payload;
+      try {payload=JSON.parse(body);} catch(_) {throw new Error('Сервер вернул некорректный ответ. Попробуйте обновить страницу');}
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
+        const err = payload || {};
         if (res.status === 413 && path.includes('/chat/fakeshot')) err.message='Макет слишком большой. Уменьшите число или размер фотографий.';
         if (res.status === 401) $('accessNotice')?.classList.remove('hidden');
         if (err.status === 'connections_required') showConnectionSetup(err);
         if (err.status === 'locked') showLockScreen(err.message || 'Бот временно недоступен.');
-        if (res.status >= 500) {
-          setStatus(false, 'Offline');
-          resolveApiUrl().catch(() => {});
-        }
+        if(res.status!==401)setStatus(true,'Сервер доступен');
         throw new Error(err.message || err.error || `HTTP ${res.status}`);
       }
       setStatus(true, `${Math.round(performance.now() - t0)}ms`);
-      return await res.json();
+      return payload;
     } catch (e) {
-      if (e.name === 'TypeError') {
+      if (e.name === 'TypeError' || e.name === 'RequestTimeoutError') {
         setStatus(false, 'Offline');
         resolveApiUrl().catch(() => {});
       }
@@ -344,7 +349,7 @@
     saveViewPreferences();
     if ($('accountScopeWrap')) $('accountScopeWrap').hidden = !['feed', 'vault', 'stealth'].includes(tab);
     document.querySelectorAll('.nav-item').forEach(b => {
-      const active = b.dataset.tab === tab;
+      const active = b.dataset.tab === tab || (b.dataset.tab === 'system' && ['farm','stealth'].includes(tab));
       b.classList.toggle('active', active);
       b.setAttribute('aria-current', active ? 'page' : 'false');
     });
@@ -352,8 +357,7 @@
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${tab}`));
 
     if (tab === 'feed') {
-      state.unreadCount = 0;
-      updateUnreadBadge();
+      renderFeed();
       loadFeed();
     } else if (tab === 'vault') {
       loadVaultOverview();
@@ -368,11 +372,34 @@
     }
   }
 
+  function eventIdentity(event) {
+    return JSON.stringify([eventChatKey(event), event.type, event.id ?? event.msg_id, event.time || event.event_at || event.timestamp || '']);
+  }
+
+  function unreadEvents(events) {
+    return [...new Set(events.map(eventIdentity))].filter(key => !state.viewedEvents.has(key)).length;
+  }
+
   function updateUnreadBadge() {
-    const b = $('feedUnreadBadge');
-    if (!b) return;
-    b.textContent = state.unreadCount > 99 ? '99+' : String(state.unreadCount);
-    b.classList.toggle('hidden', state.unreadCount <= 0);
+    const count = unreadEvents(state.pendingFeed || selectedEvents());
+    const badge = $('feedUnreadBadge');
+    badge.textContent = count > 99 ? '99+' : String(count);
+    badge.classList.toggle('hidden', !count);
+  }
+
+  function markEventsViewed(events) {
+    let changed = false;
+    for (const event of events) {
+      const key = eventIdentity(event);
+      if (state.viewedEvents.has(key)) continue;
+      state.viewedEvents.add(key);
+      changed = true;
+    }
+    if (changed) {
+      state.viewedEvents = new Set([...state.viewedEvents].slice(-800));
+      writePreference(`ayulite_viewed_events_${state.userId}`, JSON.stringify([...state.viewedEvents]));
+    }
+    updateUnreadBadge();
   }
 
   function readPreference(key) {
@@ -390,7 +417,6 @@
       const saved = JSON.parse(readPreference(`ayulite_view_${state.userId}`) || '{}');
       if (['all', 'deleted', 'edited', 'ttl', 'reactions', 'media'].includes(saved.filter)) state.activeFilter = saved.filter;
       if (typeof saved.account === 'string') state.selectedSessionId = saved.account;
-      if (['feed','vault','stealth','farm','system'].includes(saved.tab)) state.rememberedTab = saved.tab;
       if(saved.accounts && typeof saved.accounts==='object') state.accountViews = saved.accounts;
       if (saved.scroll && typeof saved.scroll === 'object') for (const key of ['feed','vault','stealth','farm','system']) if (Number.isFinite(saved.scroll[key])) state.scrollPositions[key] = Math.max(0,Math.min(saved.scroll[key],100000));
     } catch (_) {}
@@ -419,11 +445,19 @@
     if(['all','deleted','edited','ttl','reactions','media'].includes(remembered?.filter))state.activeFilter=remembered.filter;else state.activeFilter='all';
     document.querySelectorAll('#feedFilterChips [data-filter],#feedSummaryBar [data-filter]').forEach(b=>{b.classList.toggle('active',b.dataset.filter===state.activeFilter);b.setAttribute('aria-pressed',String(b.dataset.filter===state.activeFilter));});
     state.selectedSessionId = sessionId || '';
+    state.eventChat = null;
+    state.eventReturn = null;
+    updateEventInboxHeading();
+    $('btnBackToChatEvents').hidden = true;
+    state.settingsReady = false;
+    state.triggers = {};
+    resetAccountIdentity();
     document.dispatchEvent(new CustomEvent('ayulite:account'));
     window.AyuUX?.clearSelection();
     state.archiveSearchRequest++;
     state.globalResults = [];
-    if ($('globalArchiveResults')) $('globalArchiveResults').replaceChildren();
+    resetVaultSearch();
+    $('view-vault').classList.remove('vault-conversation-open');
     if ($('accountScopeSelect')) $('accountScopeSelect').value = state.selectedSessionId;
     saveViewPreferences();
     state.feedRequest++; state.vaultRequest++; state.chatRequest++;
@@ -475,15 +509,106 @@
     setTxt('cntAll', selectedEvents().length);
   }
 
+  function eventChatKey(event) {
+    return JSON.stringify([event.session_id || '', String(event.chat_id ?? event.chat_title ?? 'unknown')]);
+  }
+
+  function updateEventInboxHeading() {
+    $('heading-feed').textContent = state.eventChat?.title || 'Чаты';
+    $('btnEventInboxBack').hidden = !state.eventChat;
+    $('chatInboxControls').hidden = Boolean(state.eventChat);
+    $('inboxHeadingActions').hidden = Boolean(state.eventChat);
+    const topic = $('inboxTopicLink');
+    topic.hidden = true;
+    topic.removeAttribute('href');
+    const request = ++state.topicRequest;
+    const {session, id} = state.eventChat || {};
+    if (!session || !id) return;
+    archiveTool('topic', null, '?' + new URLSearchParams({session_id:session, chat_id:id})).then(({topic_url}) => {
+      if (request !== state.topicRequest || !/^https:\/\/t\.me\/c\/\d+\/\d+$/.test(topic_url || '')) return;
+      topic.href = topic_url;
+      topic.hidden = false;
+    }).catch(() => {});
+
+  }
+
+  function selectEventChat(chat) {
+    state.eventChat = chat;
+    updateEventInboxHeading();
+    renderFeed();
+    window.scrollTo(0, 0);
+    $('heading-feed').focus({preventScroll: true});
+  }
+
+  function eventDay(event) {
+    for (const value of [event.time, event.date, event.timestamp]) {
+      const stamp = String(value || '');
+      const iso = stamp.match(/^\d{4}-\d{2}-\d{2}/);
+      if (iso) return iso[0];
+      const legacy = stamp.match(/\|\s*(\d{2})\.(\d{2})\.(\d{4})$/);
+      if (legacy) return [legacy[3], legacy[2], legacy[1]].join('-');
+    }
+    return '';
+  }
+
+  function renderEventChats(list, items) {
+    const groups = new Map();
+    for (const event of items) {
+      const key = eventChatKey(event);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(event);
+    }
+    const unreadByChat = new Map();
+    const counted = new Set();
+    for (const event of selectedEvents()) {
+      const identity = eventIdentity(event);
+      if (state.viewedEvents.has(identity) || counted.has(identity)) continue;
+      counted.add(identity);
+      const key = eventChatKey(event);
+      unreadByChat.set(key, (unreadByChat.get(key) || 0) + 1);
+    }
+    const labels = {deleted:'Удалено', edited:'Правка', reaction:'Реакция', reactions:'Реакция', ttl:'По таймеру'};
+    const tones = {deleted:'delete', edited:'edit', reaction:'reaction', reactions:'reaction'};
+    list.innerHTML = '<div class="event-inbox">' + [...groups].map(([key, events]) => {
+      const latest = events[0];
+      const title = latest.chat_title || latest.sender_name || 'Чат';
+      const account = state.farmAccounts.find(item => item.session_id === latest.session_id);
+      const accountName = !state.selectedSessionId && state.farmAccounts.length > 1 ? account?.account_name : '';
+      const type = latest.type;
+      const matching = events.filter(event => event.type === type || (type === 'reaction' && event.type === 'reactions') || (type === 'reactions' && event.type === 'reaction')).length;
+      const label = latest.action === 'removed' ? 'Реакция снята' : labels[type] || 'Событие';
+      const unread = unreadByChat.get(key) || 0;
+      const photo = latest.media_type === 'photo' && latest.media_url ? mediaUrl(latest.media_url) : '';
+
+      const snippet = latest.message_text || eventText(latest);
+      const preview = photo && (!snippet || snippet.startsWith('['))
+        ? 'Фото'
+        : snippet || (latest.media_url ? 'Вложение' : 'Событие');
+
+      const time = String(latest.time || latest.timestamp || '').match(/\b\d{1,2}:\d{2}\b/)?.[0] || '';
+      const initial = Array.from(title.trim())[0]?.toUpperCase() || '·';
+      return `<button type="button" class="event-chat-row ${unread ? 'has-unread' : ''}" data-event-chat="${esc(key)}" data-event-title="${esc(title)}" data-event-session="${esc(latest.session_id || '')}" data-event-chat-id="${esc(latest.chat_id || '')}">
+        <span class="inbox-avatar" aria-hidden="true">${esc(initial)}</span>
+        <span class="inbox-identity"><strong>${esc(title)}</strong><span>${esc(accountName ? accountName + ' · ' + preview : preview)}</span></span>
+        ${photo ? `<img class="inbox-thumbnail" src="${esc(photo)}" alt="" loading="lazy">` : ''}
+        <span class="inbox-meta"><time>${esc(time)}</time><span class="inbox-tag ${tones[type] || ''}">${esc(label)}${matching > 1 ? ' · ' + matching : ''}</span>${unread ? `<span class="inbox-unread">${unread === 1 ? '1 новое' : unread + ' новых'}</span>` : ''}</span>
+      </button>`;
+    }).join('') + '</div>';
+    $('feedResultCount').textContent = countLabel(groups.size, 'чат', 'чата', 'чатов');
+  }
+
   function renderFeed() {
     const list = $('feedList');
     if (!list) return;
     const q = state.searchQuery;
     const f = state.activeFilter;
+    $('btnInboxFilters').classList.toggle('has-filter', f !== 'all' || Boolean(state.dateFrom || state.dateTo));
+    updateUnreadBadge();
 
     const items = selectedEvents().filter(e => {
+      if (state.eventChat) return eventChatKey(e) === state.eventChat.key;
       const t = (e.type || '').toLowerCase();
-      const day = String(e.time || e.date || '').slice(0, 10);
+      const day = eventDay(e);
       if ((state.dateFrom || state.dateTo) && !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
       if (state.dateFrom && day < state.dateFrom) return false;
       if (state.dateTo && day > state.dateTo) return false;
@@ -505,6 +630,9 @@
       list.innerHTML = selectedEvents().length ? emptyState('Ничего не найдено', 'Попробуйте другой запрос или выберите фильтр «Все».') : emptyState('Событий пока нет', 'Здесь появятся изменения сообщений из подключённых аккаунтов.');
       return;
     }
+
+    if (!state.eventChat) return renderEventChats(list, items);
+    if (state.activeTab === 'feed' && !document.hidden) markEventsViewed(state.visibleEvents);
 
     const typeMap = {
       deleted: ['Удалено', 'err'],
@@ -535,24 +663,32 @@
           mediaHtml = `<div class="event-media"><audio controls preload="none" src="${esc(mUrl)}" style="width:100%;height:36px;"></audio></div>`;
         } else if (e.media_type === 'video' || e.media_type === 'video_note') {
           mediaHtml = `<div class="event-media"><video controls preload="metadata" src="${esc(mUrl)}" style="max-width:100%;max-height:220px;border-radius:8px;"></video></div>`;
+        } else if (['photo', 'sticker'].includes(e.media_type)) {
+          mediaHtml = `<div class="event-media"><button type="button" class="event-photo" aria-label="Открыть изображение" data-lightbox="${esc(mUrl)}"><img loading="lazy" src="${esc(mUrl)}" alt="" data-lightbox="${esc(mUrl)}"></button></div>`;
         } else {
-          mediaHtml = `<div class="event-media"><img loading="lazy" src="${esc(mUrl)}" alt="" data-lightbox="${esc(mUrl)}"></div>`;
+          mediaHtml = `<div class="event-media"><a class="btn btn-sm" href="${esc(mUrl)}" download>Скачать файл</a></div>`;
         }
       }
       const sender = e.sender_username ? '@' + e.sender_username : (e.sender_name || 'Собеседник');
       const time = String(e.time || '').match(/\b\d{1,2}:\d{2}\b/)?.[0] || e.time || '';
       const joined = idx > 0 && e.chat_id && String(items[idx-1].chat_id) === String(e.chat_id) && items[idx-1].session_id === e.session_id;
-      return `<article class="event-card ${typeClass} ${joined ? 'event-joined' : ''}">
+      const day = eventDay(e);
+      const dateLabel = day && (idx === 0 || eventDay(items[idx - 1]) !== day)
+        ? `<div class="inbox-event-date"><time datetime="${day}">${new Date(day + 'T12:00:00').toLocaleDateString('ru-RU', {day:'numeric', month:'long'})}</time></div>`
+        : '';
+      return `${dateLabel}<article class="event-card ${typeClass} ${joined ? 'event-joined' : ''}">
         <div class="event-top">
           <span class="event-avatar" aria-hidden="true">${esc((e.sender_name || sender).slice(0, 1).toUpperCase())}</span>
-          <div class="event-identity"><span class="event-sender">${esc(sender)}</span><span class="event-chat">${esc(e.chat_title || 'Личный чат')}</span></div>
+          <div class="event-identity"><span class="event-sender">${esc(sender)}</span></div>
           <div class="event-stamp"><span class="event-meta" title="${esc(e.time || '')}">${esc(time)}</span><span class="tag ${cls}">${esc(lbl)}</span></div>
         </div>
         <div class="event-content">${eventText(e).length > 450 ? `<details class="long-message"><summary>Показать сообщение целиком</summary>${bodyHtml}</details>` : bodyHtml}${mediaHtml}</div>
         <div class="event-actions">
-          ${e.chat_id ? `<button type="button" class="btn" data-open-message="${esc(e.msg_id || '')}" data-open-chat="${esc(e.chat_id)}" data-chat-title="${esc(e.chat_title || 'Диалог')}" data-open-session="${esc(e.session_id || '')}">Открыть</button>` : ''}
-          <button type="button" class="btn" data-copy-event="${idx}" ${eventText(e) ? '' : 'disabled'}>Копировать</button>
-          <button type="button" class="btn" data-event-info="${idx}" aria-label="Сведения о событии">Ещё</button>
+          ${e.chat_id ? `<button type="button" class="btn" data-open-message="${esc(e.msg_id || '')}" data-open-chat="${esc(e.chat_id)}" data-chat-title="${esc(e.chat_title || 'Диалог')}" data-open-session="${esc(e.session_id || '')}">Показать в переписке</button>` : ''}
+          <details class="inbox-event-menu"><summary aria-label="Действия с событием">⋯</summary><div>
+            <button type="button" class="btn btn-sm" data-copy-event="${idx}" ${eventText(e) ? '' : 'disabled'}>Копировать</button>
+            <button type="button" class="btn btn-sm" data-event-info="${idx}">Сведения</button>
+          </div></details>
         </div>
       </article>`;
 
@@ -569,6 +705,7 @@
       const count = Math.max(0, items.filter(item => !state.feedEvents.some(old => JSON.stringify(old) === JSON.stringify(item))).length);
       $('btnNewEvents').textContent = count ? `Новых событий: ${count}` : 'Обновить события';
       $('btnNewEvents').hidden = false;
+      updateUnreadBadge();
       return;
     }
     state.feedEvents = items;
@@ -597,13 +734,27 @@
   }
 
   /* ================= State & Triggers ================= */
+  function resetAccountIdentity() {
+      if($('opAvatarImg')){$('opAvatarImg').style.display='none';$('opAvatarImg').removeAttribute('src');}
+      if($('opAvatarInitial')){$('opAvatarInitial').style.display='';$('opAvatarInitial').textContent='A';}
+      if($('opWorkerStatus'))$('opWorkerStatus').textContent='Проверяем';
+      if($('vaultForumLink')){$('vaultForumLink').removeAttribute('href');$('vaultForumLink').classList.add('hidden');}
+      if($('vaultForumMeta'))$('vaultForumMeta').textContent='Подключите группу, чтобы получать логи по отдельным темам.';
+      $('btnSyncVaultForum').hidden = false;
+      if($('opName'))$('opName').textContent='Аккаунт не выбран';
+      if($('opUsername'))$('opUsername').textContent='';
+  }
+
   async function loadState() {
     if (!state.userId) return;
+    const requestId = ++state.stateRequest;
+    state.settingsReady=false;
     try {
-      const requestId = ++state.stateRequest;
       document.querySelectorAll('.trigger-sw').forEach(sw => { sw.disabled = true; });
       const data = await api(scopedPath(`/api/state/${state.userId}`));
       if (requestId !== state.stateRequest) return;
+      state.settingsReady = true;
+      $('settingsLoadError')?.remove();
       updateScopeNote();
       if ($('planName')) $('planName').textContent = data.tier?.name || 'Базовый';
       if ($('planUsage')) $('planUsage').textContent = `${countLabel(state.farmAccounts.length, 'аккаунт', 'аккаунта', 'аккаунтов')} из ${data.tier?.max_workers >= 999 ? '∞' : data.tier?.max_workers ?? '—'} · ${data.tier?.expires_display || 'Срок не указан'}`;
@@ -626,15 +777,16 @@
           sw.setAttribute('aria-checked', sw.indeterminate ? 'mixed' : String(sw.checked));
         });
       }
+      resetAccountIdentity();
       if (data.account && data.account.name) {
         const acc = data.account;
         if ($('opName')) $('opName').textContent = acc.name;
         if ($('opUsername')) $('opUsername').textContent = acc.username ? `@${acc.username}` : (acc.phone || '');
         if ($('opAvatarInitial')) $('opAvatarInitial').textContent = acc.name.slice(0, 1).toUpperCase();
-        if ($('opSafeChannel')) $('opSafeChannel').textContent = acc.log_channel_id || 'Не привязан';
         if (acc.avatar_url && $('opAvatarImg')) {
           $('opAvatarImg').src = mediaUrl(acc.avatar_url);
           $('opAvatarImg').onload = () => {
+            if(requestId!==state.stateRequest)return;
             $('opAvatarImg').style.display = 'block';
             if ($('opAvatarInitial')) $('opAvatarInitial').style.display = 'none';
           };
@@ -647,14 +799,24 @@
       }
       if (data.forum) {
         if (data.forum.channel_id && $('vaultForumMeta')) {
-          $('vaultForumMeta').textContent = `ID: ${data.forum.channel_id}`;
+          $('vaultForumMeta').textContent = 'Группа подключена. Настройки доставки доступны в каждом чате.';
+          $('btnSyncVaultForum').hidden = true;
         }
-        if (data.forum.invite_link && $('vaultForumLink')) {
-          $('vaultForumLink').href = data.forum.invite_link;
+        const channel = String(data.forum.channel_id || '').match(/^-100([1-9][0-9]*)$/)?.[1];
+        const groupLink = channel ? `https://t.me/c/${channel}/1` : data.forum.invite_link;
+        if (groupLink && $('vaultForumLink')) {
+          $('vaultForumLink').href = groupLink;
           $('vaultForumLink').classList.remove('hidden');
         }
       }
-    } catch (_) { toast('Не удалось загрузить настройки', 'err'); }
+      } catch (error) {
+      if(requestId!==state.stateRequest)return;
+      state.settingsReady = false;
+      document.querySelectorAll('.trigger-sw').forEach(sw=>{sw.disabled=true;});
+      let notice=$('settingsLoadError');
+      if(!notice){notice=document.createElement('div');notice.id='settingsLoadError';notice.className='settings-error';notice.setAttribute('role','status');$('ruleScopeNote').after(notice);}
+      notice.innerHTML='Не удалось загрузить настройки. <button type="button" class="btn btn-sm" data-retry="settings">Повторить</button>';
+      }
   }
 
   /* ================= Vault ================= */
@@ -668,7 +830,7 @@
     });
     if ($('vaultChatsTotal')) $('vaultChatsTotal').textContent = countLabel(chats.length, 'чат', 'чата', 'чатов');
     if (!chats.length) {
-      list.innerHTML = emptyState(state.vaultFilter ? 'Чат не найден' : 'Архив пока пуст', state.vaultFilter ? 'Попробуйте другое название.' : 'Сохранённые сообщения появятся здесь, когда подключённый аккаунт начнёт работать.');
+      list.innerHTML = emptyState(state.vaultFilter ? 'Чат не найден' : 'Сейф пока пуст', state.vaultFilter ? 'Попробуйте другое название.' : 'Сохранённые сообщения появятся здесь, когда подключённый аккаунт начнёт работать.');
       return;
     }
     list.innerHTML = chats.map(c => {
@@ -702,7 +864,7 @@
         ? rawChats
         : [...(rawChats?.dm || []), ...(rawChats?.groups || []), ...(rawChats?.channels || [])];
       renderVaultChats();
-      if (window.innerWidth >= 1180 && state.vaultChats.length && !state.activeChatId) {
+      if (state.activeTab === 'vault' && window.innerWidth >= 1180 && state.vaultChats.length && !state.activeChatId) {
         const first = state.vaultChats[0];
         openVaultChat(first.chat_id, first.chat_title || first.title || `Чат ${first.chat_id}`);
       }
@@ -716,6 +878,7 @@
     const requestId = ++state.chatRequest;
     document.dispatchEvent(new Event("ayulite:chat"));
     state.activeChatId = chatId;
+    $('view-vault').classList.add('vault-conversation-open');
     state.activeChatTitle = title || `Чат ${chatId}`;
     $('archiveSearch').value = '';
     $('archiveType').value = 'all';
@@ -823,8 +986,8 @@
     try {
       const res = await api(`/api/farm/accounts/${state.userId}`);
       const accs = res.accounts || [];
-      state.farmAccounts = accs;
-      if($('accountWelcome'))$('accountWelcome').hidden=accs.length>0;
+      state.farmAccounts = accs;state.accountsLoaded=true;
+        if($('accountWelcome'))$('accountWelcome').hidden=accs.length>0;
       if($('btnAddSessionOpen'))$('btnAddSessionOpen').hidden=accs.length===0;
       if($('farmAccountsList'))$('farmAccountsList').hidden=accs.length===0;
       if($('farmSubTabs'))$('farmSubTabs').hidden=accs.length===0;
@@ -846,12 +1009,12 @@
         return `<article class="account-row">
           <span class="account-avatar" aria-hidden="true">${esc(name.slice(0, 1).toUpperCase())}</span>
           <div><div class="account-name"><button type="button" class="account-title" data-account-detail="${esc(a.session_id)}">${esc(name)}</button> <span class="tag ${on ? 'ok' : ''}">${needsLogin ? 'Требуется вход' : (on ? 'Подключён' : 'Остановлен')}</span></div>
-          <div class="account-info">${esc(a.phone || a.account_phone || 'Номер не указан')}${a.device_model ? ' · ' + esc(a.device_model) : ''}</div></div>
+          <div class="account-info">${esc(a.phone || a.account_phone || 'Номер не указан')}</div></div>
           <div class="account-actions">
             ${needsLogin ? '<span class="row-sub">Подключите аккаунт заново через бота</span>' : `
-            <button type="button" class="btn btn-sm btn-primary" data-account-detail="${esc(a.session_id)}">Открыть аккаунт</button>
             
-            <details><summary class="btn btn-sm">Настройки</summary><div class="more-actions"><button type="button" class="btn btn-sm" data-farm-devices="${esc(a.session_id)}">Сеансы Telegram</button><button type="button" class="btn btn-sm" data-farm-ctrl="${on ? 'stop' : 'start'}" data-sid="${esc(a.session_id)}">${on ? 'Остановить' : 'Запустить'}</button>
+            
+            <details><summary class="btn btn-sm">Управление</summary><div class="more-actions"><button type="button" class="btn btn-sm" data-farm-devices="${esc(a.session_id)}">Сеансы Telegram</button><button type="button" class="btn btn-sm" data-farm-ctrl="${on ? 'stop' : 'start'}" data-sid="${esc(a.session_id)}">${on ? 'Остановить' : 'Запустить'}</button>
               <button type="button" class="btn btn-sm" data-farm-ctrl="restart" data-sid="${esc(a.session_id)}">Переподключить</button>
               <button type="button" class="btn btn-sm btn-danger" data-farm-ctrl="delete" data-sid="${esc(a.session_id)}">Удалить подключение</button>
             </div></details>`}
@@ -964,11 +1127,13 @@
         if (msg.type === 'reaction_event' && msg.data) document.dispatchEvent(new CustomEvent('ayulite:reaction', {detail:msg.data}));
         if (msg.type === 'reaction_event' || msg.type === 'new_intercept' || msg.type === 'message_edited' || msg.type === 'message_deleted' || msg.type === 'keyword_trap_hit') {
           const item = msg.data || msg;
-          if (state.selectedSessionId && item.session_id !== state.selectedSessionId) { loadFeed(); return; }
-          applyFeed([item, ...(state.pendingFeed || state.feedEvents)].slice(0, 120));
-          if (state.activeTab !== 'feed') {
-            state.unreadCount++;
-            updateUnreadBadge();
+          // Some socket messages omit the account or use a legacy media path.
+          // The feed endpoint returns the correctly scoped event and its media URL.
+          if (!state.selectedSessionId || !item.session_id || item.session_id === state.selectedSessionId) {
+            if (!state.feedRefreshTimer) state.feedRefreshTimer = setTimeout(() => {
+              state.feedRefreshTimer = null;
+              loadFeed();
+            }, 180);
           }
           if (msg.type === 'keyword_trap_hit') {
             toast(`Триггер: ${(item.keywords || []).join(', ')}`, 'ok');
@@ -1092,7 +1257,7 @@
     document.addEventListener('click', (event) => {
       const retry = event.target.closest('[data-retry]');
       if (retry) {
-        const loaders = { farm: loadFarmAccounts, feed: loadFeed, vault: loadVaultOverview };
+        const loaders = { farm: loadFarmAccounts, feed: loadFeed, vault: loadVaultOverview, settings:loadState };
         loaders[retry.dataset.retry]?.();
       }
       if (event.target.closest('[data-open-add]')) openModal('modalAddSession');
@@ -1103,6 +1268,7 @@
       const btn = e.target.closest('.nav-item');
       if (!btn) return;
       haptic('light');
+      if (btn.dataset.tab === 'feed' && state.eventChat) selectEventChat(null);
       switchTab(btn.dataset.tab);
     });
 
@@ -1116,7 +1282,7 @@
       if (e.target.classList.contains('modal')) {
         closeModal(e.target.id);
       }
-      const lbUrl = e.target.dataset?.lightbox;
+      const lbUrl = e.target.closest('[data-lightbox]')?.dataset.lightbox;
       if (lbUrl) {
         state.galleryOrigin = e.target.getBoundingClientRect();
         const container = e.target.closest('#vaultMessagesStream, #feedList');
@@ -1129,9 +1295,9 @@
 
     // Command Palette
     const cmds = [
-      { title: 'События в чатах', hint: 'Раздел', run: () => switchTab('feed') },
-      { title: 'Архив сообщений', hint: 'Раздел', run: () => switchTab('vault') },
-      { title: 'Автоматизация', hint: 'Раздел', run: () => switchTab('stealth') },
+      { title: 'Главная и события', hint: 'Раздел', run: () => switchTab('feed') },
+      { title: 'Сейф сообщений', hint: 'Раздел', run: () => switchTab('vault') },
+      { title: 'Функции', hint: 'Раздел', run: () => switchTab('stealth') },
       { title: 'Аккаунты и соединение', hint: 'Раздел', run: () => switchTab('farm') },
       { title: 'Настройки и тариф', hint: 'Раздел', run: () => switchTab('system') },
       { title: 'Скачать медиа', hint: 'Инструмент', run: () => openModal('modalSnatcher') },
@@ -1200,6 +1366,21 @@
       haptic('selection');
       toast('Канал выбран', 'ok');
     });
+    for (const [buttonId, panelId] of [['btnInboxSearch','inboxSearchLine'], ['btnInboxFilters','inboxFilterPanel']]) {
+      $(buttonId).addEventListener('click', () => {
+        const panel = $(panelId);
+        panel.hidden = !panel.hidden;
+        $(buttonId).setAttribute('aria-expanded', String(!panel.hidden));
+        if (buttonId === 'btnInboxSearch') {
+          if (!panel.hidden) $('feedSearchInput').focus();
+          else if ($('feedSearchInput').value) {
+            $('feedSearchInput').value = '';
+            $('feedSearchInput').dispatchEvent(new Event('input'));
+          }
+        }
+      });
+    }
+
     $('feedSearchInput')?.addEventListener('input', (e) => {
       state.searchQuery = e.target.value.trim().toLowerCase();
       renderFeed();
@@ -1231,14 +1412,36 @@
       haptic('selection');
       setFeedFilter(chip.dataset.filter);
     });
+    $('btnEventInboxBack').addEventListener('click', () => selectEventChat(null));
+    $('btnBackToChatEvents').addEventListener('click', () => {
+      const previous = state.eventReturn;
+      if (!previous) return;
+      if (state.selectedSessionId !== previous.session) {
+        setAccountScope(previous.session, false);
+        state.feedEvents = previous.items;
+        updateFeedCounters();
+      }
+      state.eventReturn = null;
+      $('btnBackToChatEvents').hidden = true;
+      state.eventChat = previous.chat;
+      updateEventInboxHeading();
+      renderFeed();
+      switchTab('feed');
+      requestAnimationFrame(() => $('heading-feed').focus({preventScroll: true}));
+    });
     $('feedList')?.addEventListener('click', (e) => {
+      const chat = e.target.closest('[data-event-chat]');
+      if (chat) return selectEventChat({key: chat.dataset.eventChat, title: chat.dataset.eventTitle, session: chat.dataset.eventSession, id: chat.dataset.eventChatId});
       const copy = e.target.closest('[data-copy-event]');
       if (copy) return copyText(eventText(state.visibleEvents[Number(copy.dataset.copyEvent)] || {}));
       const info = e.target.closest('[data-event-info]');
       if (info) return showEventDetails(state.visibleEvents[Number(info.dataset.eventInfo)]);
       const openBtn = e.target.closest('[data-open-chat]');
       if (openBtn) {
+        const previous = {chat: state.eventChat, session: state.selectedSessionId, items: state.feedEvents};
         if (openBtn.dataset.openSession && openBtn.dataset.openSession !== state.selectedSessionId) setAccountScope(openBtn.dataset.openSession, false);
+        state.eventReturn = previous;
+        $('btnBackToChatEvents').hidden = false;
         switchTab('vault');
         openVaultChat(openBtn.dataset.openChat, openBtn.dataset.chatTitle, openBtn.dataset.openMessage);
         return;
@@ -1263,6 +1466,9 @@
       openVaultChat(row.dataset.vaultChat, row.dataset.vaultTitle);
     });
     $('btnBackToChats')?.addEventListener('click', () => {
+      $('view-vault').classList.remove('vault-conversation-open');
+      state.eventReturn = null;
+      $('btnBackToChatEvents').hidden = true;
       if ($('vaultConvWrap')) $('vaultConvWrap').style.display = 'none';
       if ($('vaultChatsCard')) $('vaultChatsCard').style.display = 'block';
     });
@@ -1338,6 +1544,7 @@
       const name = sw.dataset.trigger;
       const val = sw.checked;
       const wasMixed = sw.getAttribute('aria-checked') === 'mixed';
+      const savingScope=state.selectedSessionId;
       sw.disabled = true; sw.dataset.saving = 'true';
       const row = sw.closest('.row');
       let feedback = row.querySelector('.save-feedback');
@@ -1350,15 +1557,19 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'toggle_trigger', trigger: name, value: val, user_id: state.userId, session_id: state.selectedSessionId })
         });
+        if(savingScope!==state.selectedSessionId){loadState();return;}
+        state.triggers[name]=val;
         sw.indeterminate = false;
         sw.setAttribute('aria-checked', String(val));
         row.classList.toggle('is-enabled', val);
         feedback.textContent = 'Сохранено';
       } catch (err) {
+        if(savingScope!==state.selectedSessionId){loadState();return;}
         sw.checked = !val; sw.indeterminate = wasMixed;
+        sw.setAttribute('aria-checked',wasMixed?'mixed':String(!val));
         feedback.textContent = 'Не сохранено. Повторите попытку';
         toast(err.message, 'err');
-      } finally { sw.disabled = false; delete sw.dataset.saving; }
+      } finally { delete sw.dataset.saving;sw.disabled=!state.settingsReady||!state.farmAccounts.length; }
     });
 
     // Online Tracker & Recon
@@ -1784,7 +1995,9 @@
           if(sequence!==previewSequence)return;
           $('fakeLivePreview').srcdoc=result.html;
           $('fakeLivePreview').style.width=result.width+'px';
-          $('fakeLivePreview').parentElement.style.width=(result.width*.5)+'px';
+          const frame = $('fakeLivePreview').parentElement;
+          frame.style.setProperty('--studio-width', result.width + 'px');
+          frame.style.setProperty('--studio-height', result.height + 'px');
           $('fakeLivePreview').style.height=result.height+'px';
           $('fakePreviewStatus').textContent='Готово';
         } catch(error) { if(sequence===previewSequence)$('fakePreviewStatus').textContent=error.message; }
@@ -1932,8 +2145,32 @@
   async function archiveTool(operation, data = null, query = '') {
     return api('/api/archive-tools/' + operation + query, data ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)} : {});
   }
+  function resetVaultSearch(clearFields = false) {
+    state.archiveSearchRequest++;
+    state.globalResults = [];
+    state.globalOffset = 0;
+    $('view-vault').classList.remove('vault-search-active');
+    $('globalArchiveResults').replaceChildren();
+    $('btnVaultClearSearch').hidden = true;
+    if (!clearFields) return;
+    for (const id of ['globalArchiveQuery', 'globalArchiveSender', 'globalArchiveFrom', 'globalArchiveTo', 'vaultChatSearch']) {
+      const field = $(id);
+      if (!field.value) continue;
+      field.value = '';
+      field.dispatchEvent(new Event(field.type === 'date' ? 'change' : 'input'));
+    }
+  }
+
   async function globalSearch(mode = 'search', more = false) {
+    if (!more && mode === 'search' &&
+        !['globalArchiveQuery','globalArchiveSender','globalArchiveFrom','globalArchiveTo'].some(id => $(id).value.trim())) {
+      resetVaultSearch();
+      return;
+    }
     const box = $('globalArchiveResults');
+    $('view-vault').classList.add('vault-search-active');
+    $('btnVaultClearSearch').hidden = false;
+    if (!more) box.textContent = 'Загрузка…';
     const requestId = ++state.archiveSearchRequest;
     const button = more ? $('btnArchiveMore') : mode === 'marks' ? $('btnArchiveMarks') : $('btnGlobalArchive');
     if (button) button.disabled = true;
@@ -1947,15 +2184,19 @@
       state.globalResults.push(...(result.items||[]));state.globalOffset+=50;
       box.innerHTML=state.globalResults.map((m,i)=>`<article class="archive-hit"><div class="row-title">${esc(m.chat_title || 'Диалог')} · ${esc(m.sender_name)}</div><span class="row-sub">${esc(m.date)}</span><p>${esc(m.text || '['+(m.media_type||'Вложение')+']')}</p>${m.folder?`<span class="tag">${esc(m.folder)}</span>`:''}${m.note?`<p class="row-sub">${esc(m.note)}</p>`:''}<button class="btn btn-sm" data-global-open="${i}">К сообщению</button>${mode==='marks'?`<button class="btn btn-sm" data-global-remove="${i}">Убрать из избранного</button>`:''}</article>`).join('') || emptyState('Ничего не найдено','Измените запрос или сохраните сообщения в избранное.');
       if(result.has_more) box.insertAdjacentHTML('beforeend','<button type="button" class="btn" id="btnArchiveMore">Показать ещё</button>');
-    } catch(err) {box.textContent=err.message;} finally {if(button) button.disabled=false;}
+    } catch(err) {if(requestId===state.archiveSearchRequest)box.textContent=err.message;} finally {if(button)button.disabled=false;}
   }
   function bindArchiveTools() {
+    $('btnVaultClearSearch').addEventListener('click', () => {
+      resetVaultSearch(true);
+      $('globalArchiveQuery').focus();
+    });
     $('btnGlobalArchive')?.addEventListener('click',()=>globalSearch());
     $('btnArchiveMarks')?.addEventListener('click',()=>globalSearch('marks'));
     $('globalArchiveResults')?.addEventListener('click',async event=>{
       if(event.target.closest('#btnArchiveMore'))return globalSearch(state.globalMode,true);
       const open=event.target.closest('[data-global-open]'),remove=event.target.closest('[data-global-remove]');
-      if(open){const m=state.globalResults[Number(open.dataset.globalOpen)];setAccountScope(m.session_id,false);openVaultChat(m.chat_id,m.chat_title,m.msg_id);}
+      if(open){const m=state.globalResults[Number(open.dataset.globalOpen)];if (m.session_id !== state.selectedSessionId) setAccountScope(m.session_id, false);openVaultChat(m.chat_id,m.chat_title,m.msg_id);}
       if(remove){const m=state.globalResults[Number(remove.dataset.globalRemove)];try{await archiveTool('marks',{...m,remove:true});globalSearch('marks');window.AyuUX?.undo(async()=>{await archiveTool('marks',m);await globalSearch('marks');});}catch(err){toast(err.message,'err');}}
     });
     $('vaultMessagesStream')?.addEventListener('click',async event=>{
@@ -1969,7 +2210,7 @@
     $('btnChatRules')?.addEventListener('click',async()=>{
       if(!state.selectedSessionId)return toast('Выберите конкретный аккаунт вверху','err');
       const data={session_id:state.selectedSessionId,chat_id:state.activeChatId};
-      try {const settings=await archiveTool('rules',null,'?'+new URLSearchParams(data));openDrawer('Настройки чата',`<p class="form-note">${esc(state.activeChatTitle)}. Эти настройки действуют только в выбранном аккаунте.</p><label class="row"><span>Сохранять новые сообщения</span><input type="checkbox" id="chatArchiveEnabled" ${settings.enabled?'checked':''}></label><div class="field"><label for="chatDelivery">Доставка событий в Telegram</label><select class="input" id="chatDelivery"><option value="instant">Сразу, с вложениями</option><option value="digest">Сводкой раз в минуту</option><option value="off">Только архив WebApp</option></select><p class="form-note">Сводка содержит количество событий. Сообщения и файлы остаются в архиве. Доставка сводок работает, пока запущен сервер WebApp.</p></div><button class="btn btn-primary" id="btnSaveChatRules">Сохранить</button>`);$('chatDelivery').value=settings.notifications;$('btnSaveChatRules').onclick=async()=>{const savingButton=$('btnSaveChatRules');if(savingButton.disabled)return;savingButton.disabled=true;savingButton.setAttribute('aria-busy','true');try{await archiveTool('rules',{...data,enabled:$('chatArchiveEnabled').checked,notifications:$('chatDelivery').value});delete $('modalDrawer').dataset.unsaved;closeModal('modalDrawer');toast('Настройки чата сохранены','ok');}catch(err){let feedback=savingButton.parentElement.querySelector('.action-feedback');if(!feedback){feedback=document.createElement('p');feedback.className='action-feedback form-note';feedback.setAttribute('role','status');savingButton.before(feedback);}feedback.textContent=err.message;}finally{savingButton.disabled=false;savingButton.removeAttribute('aria-busy');}};}catch(err){toast(err.message,'err');}
+      try {const settings=await archiveTool('rules',null,'?'+new URLSearchParams(data));openDrawer('Настройки чата',`<p class="form-note">${esc(state.activeChatTitle)}. Эти настройки действуют только в выбранном аккаунте.</p><label class="row"><span>Сохранять новые сообщения</span><input type="checkbox" id="chatArchiveEnabled" ${settings.enabled?'checked':''}></label><div class="field"><label for="chatDelivery">Доставка событий в Telegram</label><select class="input" id="chatDelivery"><option value="instant">Сразу, с вложениями</option><option value="digest">Сводкой раз в минуту</option><option value="off">Только архив WebApp</option></select><p class="form-note">Сводка с количеством событий приходит в тему этого чата. Текст и файлы остаются в сейфе вебапа.</p></div><button class="btn btn-primary" id="btnSaveChatRules">Сохранить</button>`);$('chatDelivery').value=settings.notifications;$('btnSaveChatRules').onclick=async()=>{const savingButton=$('btnSaveChatRules');if(savingButton.disabled)return;savingButton.disabled=true;savingButton.setAttribute('aria-busy','true');try{await archiveTool('rules',{...data,enabled:$('chatArchiveEnabled').checked,notifications:$('chatDelivery').value});delete $('modalDrawer').dataset.unsaved;closeModal('modalDrawer');toast('Настройки чата сохранены','ok');}catch(err){let feedback=savingButton.parentElement.querySelector('.action-feedback');if(!feedback){feedback=document.createElement('p');feedback.className='action-feedback form-note';feedback.setAttribute('role','status');savingButton.before(feedback);}feedback.textContent=err.message;}finally{savingButton.disabled=false;savingButton.removeAttribute('aria-busy');}};}catch(err){toast(err.message,'err');}
     });
   }
 
@@ -2039,6 +2280,10 @@
   }
 
   function bindRefinedUI() {
+    document.addEventListener('click',event=>{
+      const button=event.target.closest('[data-home-tab]');
+      if(button)switchTab(button.dataset.homeTab);
+    });
     $('lbBody')?.addEventListener('click', event => { const button = event.target.closest('[data-gallery-step]'); if (!button) return; state.galleryIndex = Math.max(0, Math.min(state.gallery.length-1, state.galleryIndex + Number(button.dataset.galleryStep))); renderGallery(); });
     ['feedFrom', 'feedTo'].forEach(id => $(id)?.addEventListener('change', () => {
       state.dateFrom = $('feedFrom').value; state.dateTo = $('feedTo').value;
@@ -2064,7 +2309,7 @@
       if (!button) return;
       const a = state.farmAccounts.find(item => item.session_id === button.dataset.accountDetail);
       if (!a) return;
-      openDrawer(a.account_name || 'Аккаунт', `<dl class="detail-grid"><dt>Подключение</dt><dd>${['revoked','error'].includes(a.status) ? 'Требуется повторный вход' : a.is_running ? 'Работает' : 'Остановлено'}</dd><dt>Телефон</dt><dd>${esc(a.phone || a.account_phone || 'Не указан')}</dd><dt>Устройство</dt><dd>${esc(a.device_model || 'Не указано')}</dd></dl><div class="detail-links"><button type="button" class="btn" data-account-go="feed" data-account-id="${esc(a.session_id)}">События</button><button type="button" class="btn" data-account-go="vault" data-account-id="${esc(a.session_id)}">Архив</button><button type="button" class="btn btn-primary" data-account-go="stealth" data-account-id="${esc(a.session_id)}">Настроить правила</button></div>`);
+      openDrawer(a.account_name || 'Аккаунт', `<dl class="detail-grid"><dt>Подключение</dt><dd>${['revoked','error'].includes(a.status) ? 'Требуется повторный вход' : a.is_running ? 'Работает' : 'Остановлено'}</dd><dt>Телефон</dt><dd>${esc(a.phone || a.account_phone || 'Не указан')}</dd><dt>Устройство</dt><dd>${esc(a.device_model || 'Не указано')}</dd></dl><div class="detail-links"><button type="button" class="btn" data-account-go="feed" data-account-id="${esc(a.session_id)}">События</button><button type="button" class="btn" data-account-go="vault" data-account-id="${esc(a.session_id)}">Сейф</button><button type="button" class="btn btn-primary" data-account-go="stealth" data-account-id="${esc(a.session_id)}">Настроить правила</button></div>`);
     });
     $('drawerBody')?.addEventListener('click', event => {
       const copy = event.target.closest('[data-copy-text]');
@@ -2099,6 +2344,10 @@
     if ($('userTierBadge')) $('userTierBadge').textContent = state.tier;
 
     restoreViewPreferences();
+    try {
+      const viewed = JSON.parse(readPreference(`ayulite_viewed_events_${state.userId}`) || '[]');
+      if (Array.isArray(viewed)) state.viewedEvents = new Set(viewed.filter(key => typeof key === 'string').slice(-800));
+    } catch (_) {}
     state.promoDraft = window.AyuForms?.mountPromo(state.userId);
 
     // 1. Bind ALL UI controls synchronously so clicks work immediately at 0ms
@@ -2118,7 +2367,7 @@
     window.addEventListener("scroll", () => { clearTimeout(scrollTimer); scrollTimer=setTimeout(()=>{state.scrollPositions[state.activeTab]=window.scrollY;saveViewPreferences();},250); },{passive:true});
 
     if (!state.userId) {
-      $('accessNotice')?.classList.add('hidden');
+      $('accessNotice')?.classList.remove('hidden');
       setStatus(false, 'Не выполнен вход');
       $('farmAccountsList').innerHTML = emptyState('Сначала войдите в приложение', 'Откройте персональную ссылку из вашего Telegram-бота.');
       $('accountCount').textContent = 'Нет подключения';
@@ -2141,7 +2390,7 @@
     // 2. Auto-discover backend, fetch data, start WS & background sync
     await resolveApiUrl();
     await Promise.allSettled([loadFeed(), loadState(), loadVaultOverview(), loadFarmAll(), loadReferrals()]);
-    switchTab(['feed','vault','stealth','farm','system'].includes(q.get('view'))?q.get('view'):state.rememberedTab);
+    switchTab(['feed','vault','stealth','farm','system'].includes(q.get('view'))?q.get('view'):'feed');
     if(q.get('open')==='auth'){switchTab('farm');openModal('modalAddSession');}
     connectWebSocket();
 

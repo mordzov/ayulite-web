@@ -1,6 +1,6 @@
 /* Cache only public app files. Credentials and API responses never enter CacheStorage. */
-const CACHE_NAME = 'ayulite-pwa-v20261130.15';
-const STATIC_ASSETS = ['./', './index.html', './style.css', './theme.js', './app.js', './forms.js', './ux.js', './automation.js', './profile_lookup.js'];
+const CACHE_NAME = 'ayulite-pwa-v20261130.19';
+const STATIC_ASSETS = ['./', './index.html', './style.css', './theme.js', './app.js', './forms.js', './ux.js', './automation.js', './profile_lookup.js', './request.js', './product.css'];
 const PUBLIC_PATHS = new Set(STATIC_ASSETS.map(path => new URL(path, self.location.href).pathname));
 
 self.addEventListener('install', event => {

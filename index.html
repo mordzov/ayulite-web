@@ -12,7 +12,7 @@
 
   <title>AyuLite — ваши аккаунты</title>
 
-  <script src="theme.js?v=20261130.15"></script><link rel="stylesheet" href="style.css?v=20261130.15">
+  <script src="theme.js?v=20261130.19"></script><link rel="stylesheet" href="style.css?v=20261130.19"><link rel="stylesheet" href="product.css?v=20261130.19">
 
 <script src="https://telegram.org/js/telegram-web-app.js"></script></head>
 
@@ -52,9 +52,9 @@
 
 
 
-    <nav class="navdock" id="navDock" aria-label="Основная навигация"><button type="button" class="nav-item" data-tab="farm" aria-current="false"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"></rect><path d="M9 17h6M9 7h6"></path></svg><span>Аккаунты</span></button><button type="button" class="nav-item active" data-tab="feed" aria-current="page"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"></path></svg><span>События</span><span class="badge hidden" id="feedUnreadBadge">0</span>
+    <nav class="navdock" id="navDock" aria-label="Основная навигация"><button type="button" class="nav-item active" data-tab="feed" aria-current="page"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"></path></svg><span>Чаты</span><span class="badge hidden" id="feedUnreadBadge">0</span>
 
-      </button><button type="button" class="nav-item" data-tab="vault" aria-current="false"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h18v12H3zM2 4h20v4H2zM9 12h6"></path></svg><span>Архив</span></button><button type="button" class="nav-item" data-tab="stealth" aria-current="false"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 17h16"></path><circle cx="9" cy="7" r="3"></circle><circle cx="15" cy="17" r="3"></circle></svg><span>Автоматизация</span></button><button type="button" class="nav-item" data-tab="system" aria-current="false"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21v-2a8 8 0 0 1 16 0v2"></path></svg><span>Настройки</span></button><div class="nav-foot">Личное пространство<span>Ваши аккаунты Telegram</span></div></nav>
+      </button><button type="button" class="nav-item" data-tab="vault" aria-current="false"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h18v12H3zM2 4h20v4H2zM9 12h6"></path></svg><span>Сейф</span></button><button type="button" class="nav-item" data-tab="system" aria-current="false"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21v-2a8 8 0 0 1 16 0v2"></path></svg><span>Профиль</span></button></nav>
 
   <main class="workspace-content" id="workspaceContent"><div class="offline-bar hidden" id="offlineBar">
 
@@ -73,8 +73,9 @@
 
 
     <div class="access-notice hidden" id="accessNotice" role="status"><strong>Откройте приложение из Telegram</strong><p>Используйте персональную ссылку из вашего бота, чтобы увидеть подключённые аккаунты.</p></div><section class="view" id="view-farm" aria-labelledby="heading-farm">
+      <button type="button" class="chat-inbox-back" data-home-tab="system">‹ Профиль</button>
 
-      <div class="page-head"><div><h1 id="heading-farm">Аккаунты</h1><p>Подключите Telegram и выберите, что сохранять.</p></div><div class="page-actions"><button type="button" class="btn btn-sm" id="btnFarmHealth">Обновить статус</button>
+      <div class="page-head"><div><h1 id="heading-farm">Аккаунты</h1></div><div class="page-actions"><button type="button" class="btn btn-sm" id="btnFarmHealth">Обновить статус</button>
 
             <button type="button" class="btn btn-sm btn-primary" id="btnAddSessionOpen">Подключить аккаунт</button>
 
@@ -90,7 +91,7 @@
 
       <div class="farm-pane active" data-farm-pane="accounts">
 
-        <div id="accountWelcome" class="account-welcome" hidden><div class="welcome-symbol" aria-hidden="true">＋</div><div><span class="eyebrow">Первый шаг</span><h2>Подключите свой Telegram</h2><p>Введите номер, подтвердите код — затем настройте сохранение сообщений.</p><button type="button" class="btn btn-primary" data-open-add>Подключить аккаунт</button></div></div><div class="list-meta"><span>Подключённые аккаунты</span><span id="accountCount">Загрузка…</span></div><div id="farmAccountsList">
+        <div id="accountWelcome" class="account-welcome" hidden><div><h2>Подключите свой Telegram</h2><p>Введите номер, подтвердите код — затем настройте сохранение сообщений.</p><button type="button" class="btn btn-primary" data-open-add>Подключить аккаунт</button></div></div><div class="list-meta"><span>Подключённые аккаунты</span><span id="accountCount">Загрузка…</span></div><div id="farmAccountsList">
 
           <div class="skeleton skeleton-row"></div>
 
@@ -98,7 +99,7 @@
 
         </div>
 
-      <details class="disclosure account-diagnostics"><summary>Проверка и статистика</summary><div class="disclosure-body"><div class="sec-head">
+      <details class="disclosure account-diagnostics"><summary>Диагностика</summary><div class="disclosure-body"><div class="sec-head">
 
           <div style="display:flex;gap:6px;">
 
@@ -176,7 +177,18 @@
 
     <section class="view active" id="view-feed" aria-labelledby="heading-feed">
 
-      <details class="connection-details"><summary>Состояние подключения</summary><div class="status-strip" id="archiveHealth" role="status"></div></details><div class="page-head feed-heading"><div><h1 id="heading-feed">События</h1><p>Последние изменения в ваших чатах.</p></div><div class="page-actions"></div></div><details class="event-statistics"><summary>Статистика событий</summary><div class="summary-bar" id="feedSummaryBar">
+      <header class="chat-inbox-head">
+        <button type="button" class="chat-inbox-back" id="btnEventInboxBack" hidden>‹ Все чаты</button>
+        <div class="inbox-heading-row">
+          <h1 id="heading-feed" tabindex="-1">Чаты</h1>
+          <div class="inbox-heading-actions" id="inboxHeadingActions">
+            <button type="button" class="icon-btn" id="btnInboxSearch" aria-label="Поиск" aria-expanded="false" aria-controls="inboxSearchLine">⌕</button>
+            <button type="button" class="icon-btn inbox-filter-button" id="btnInboxFilters" aria-label="Фильтры" aria-expanded="false" aria-controls="inboxFilterPanel"><span aria-hidden="true"></span></button>
+          </div>
+          <a class="inbox-topic-link" id="inboxTopicLink" target="_blank" rel="noopener noreferrer" hidden>Тема в Telegram ↗</a>
+        </div>
+      </header>
+      <div id="chatInboxControls"><details class="connection-details" hidden><summary>Состояние подключения</summary><div class="status-strip" id="archiveHealth" role="status"></div></details><details class="event-statistics" hidden><summary>Статистика событий</summary><div class="summary-bar" id="feedSummaryBar">
 
         <button type="button" class="sum-pill" data-filter="deleted" aria-pressed="false"><span class="sum-n err" id="hudDeleted">0</span><span class="sum-l">Удалено</span></button>
 
@@ -190,17 +202,17 @@
 
 
 
-      </details><div class="toolbar feed-toolbar">
+      </details><div class="toolbar feed-toolbar" id="inboxSearchLine" hidden>
 
-        <input type="search" class="input" id="feedSearchInput" placeholder="Поиск по сообщениям и чатам" style="flex:1;min-width:0;" aria-label="Поиск по сообщениям, именам, чатам...">
+        <input type="search" class="input" id="feedSearchInput" placeholder="Поиск по чатам и сообщениям" style="flex:1;min-width:0;" aria-label="Поиск по сообщениям, именам, чатам...">
 
-        <button type="button" class="btn btn-sm" id="btnOpenSnatcher">Медиа</button>
+        <button type="button" class="btn btn-sm" id="btnOpenSnatcher" hidden>Медиа</button>
 
         </div>
 
 
 
-      <div class="date-filter"><label for="feedFrom">С даты</label><input class="input" type="date" id="feedFrom"><label for="feedTo">По дату</label><input class="input" type="date" id="feedTo"><button type="button" class="btn btn-sm" id="btnResetDates">Сбросить</button></div><div class="chips" id="feedFilterChips">
+      <div id="inboxFilterPanel" hidden><details class="date-disclosure"><summary>Период событий</summary><div class="date-filter"><label for="feedFrom">С даты</label><input class="input" type="date" id="feedFrom"><label for="feedTo">По дату</label><input class="input" type="date" id="feedTo"><button type="button" class="btn btn-sm" id="btnResetDates">Сбросить</button></div></details><div class="chips" id="feedFilterChips">
 
         <button type="button" class="chip active" data-filter="all" aria-pressed="true">Все <span id="cntAll">0</span></button>
 
@@ -218,9 +230,9 @@
 
 
 
-      <button type="button" id="btnNewEvents" class="new-events" hidden></button><div class="feed-state"><div><span id="feedResultCount" aria-live="polite">Загрузка событий…</span><span id="feedUpdated"></span></div><button type="button" class="icon-btn refresh-btn" id="btnFeedRefresh" title="Обновить ленту" aria-label="Обновить ленту"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"></path><path d="M6 7a7 7 0 0 1 11-2l3 3M18 17a7 7 0 0 1-11 2l-3-3"></path></svg></button>
+      <div class="feed-state"><div><span id="feedResultCount" aria-live="polite">Загрузка событий…</span><span id="feedUpdated"></span></div><button type="button" class="icon-btn refresh-btn" id="btnFeedRefresh" title="Обновить ленту" aria-label="Обновить ленту"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"></path><path d="M6 7a7 7 0 0 1 11-2l3 3M18 17a7 7 0 0 1-11 2l-3-3"></path></svg></button>
 
-      </div><div id="feedList">
+      </div></div></div><button type="button" id="btnNewEvents" class="new-events" hidden></button><div id="feedList">
 
         <div class="skeleton skeleton-card"></div>
 
@@ -236,21 +248,30 @@
 
     <section class="view" id="view-vault" aria-labelledby="heading-vault">
 
-      <div class="page-head"><div><h1 id="heading-vault">Архив</h1><p>Сохранённые сообщения и файлы, сгруппированные по чатам.</p></div><div class="page-actions"></div></div><div class="archive-tool-panel"><div class="search-heading">Найти сообщение</div><div class="toolbar"><div class="field"><label for="globalArchiveQuery">Текст</label><input id="globalArchiveQuery" class="input" type="search" placeholder="Введите слово или фразу"></div><details class="search-filters"><summary>Фильтры</summary><div class="field"><label for="globalArchiveSender">Отправитель</label><input id="globalArchiveSender" class="input"></div><div class="field"><label for="globalArchiveFrom">С даты</label><input id="globalArchiveFrom" class="input" type="date"></div><div class="field"><label for="globalArchiveTo">По дату</label><input id="globalArchiveTo" class="input" type="date"></div></details></div><div class="toolbar"><button class="btn btn-primary" id="btnGlobalArchive" type="button">Найти</button><button class="btn" id="btnArchiveMarks" type="button">Избранное</button></div><div id="globalArchiveResults" aria-live="polite"></div></div><div class="vault-top">
-
-        <div class="toolbar">
-
-          <input type="search" class="input" id="vaultChatSearch" placeholder="Фильтр диалогов" style="flex:1;min-width:0;" aria-label="Найти диалог...">
-
-          <span class="tag" id="vaultChatsTotal">0 чатов</span>
-
+      <div id="vaultBrowse">
+        <header class="chat-inbox-head inbox-heading-row">
+          <h1 id="heading-vault">Сейф</h1>
+          <button class="btn btn-sm" id="btnArchiveMarks" type="button">Избранное</button>
+        </header>
+        <div class="vault-search-bar" id="vaultSearchLine">
+          <input id="globalArchiveQuery" class="input" type="search" placeholder="Поиск по сейфу" aria-label="Поиск по сохранённым сообщениям">
+          <button class="btn btn-sm" id="btnGlobalArchive" type="button">Найти</button>
         </div>
-
+        <details class="search-filters vault-search-filters">
+          <summary>Фильтры</summary>
+          <div class="field"><label for="globalArchiveSender">Отправитель</label><input id="globalArchiveSender" class="input"></div>
+          <div class="field"><label for="globalArchiveFrom">С даты</label><input id="globalArchiveFrom" class="input" type="date"></div>
+          <div class="field"><label for="globalArchiveTo">По дату</label><input id="globalArchiveTo" class="input" type="date"></div>
+          <div class="field"><label for="vaultChatSearch">Название диалога</label><input type="search" class="input" id="vaultChatSearch"></div>
+        </details>
+        <div id="vaultBrowseStatus" class="vault-browse-status">
+          <span id="vaultChatsTotal" aria-live="polite"></span>
+          <button type="button" class="btn btn-sm" id="btnVaultClearSearch" hidden>К диалогам</button>
+        </div>
+        <div id="globalArchiveResults" aria-live="polite"></div>
       </div>
 
-
-
-      <div class="card card-flush vault-list-col" id="vaultChatsCard">
+      <div class="vault-list-col" id="vaultChatsCard">
 
         <div id="vaultChatsList">
 
@@ -270,7 +291,7 @@
 
         <div class="vault-chat-head">
 
-          <button type="button" class="btn btn-sm" id="btnBackToChats">← Чаты</button>
+          <button type="button" class="btn btn-sm" id="btnBackToChats">← Сейф</button><button type="button" class="btn btn-sm" id="btnBackToChatEvents" hidden>← К событиям</button>
 
           <span class="row-title flex1" id="activeChatTitle" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Выберите диалог</span>
 
@@ -280,45 +301,17 @@
 
       </div>
 
-<details class="disclosure archive-maintenance"><summary>Хранение и архив в Telegram</summary><div class="disclosure-body"><div class="sec-head"><span class="sec-title">Хранение</span></div>
-
-      <div class="card" style="display:flex;flex-direction:column;gap:8px;">
-
-        <button type="button" class="btn btn-block" id="btnClearCache">Удалить кэш старше 7 дней</button>
-
-        </div>
-
-    <details class="disclosure"><summary>Группа архива в Telegram</summary><div class="disclosure-body"><div class="card vault-banner">
-
-          <div>
-
-            <div class="row-title" id="vaultForumTitle">Архив в Telegram</div>
-
-            <div class="row-sub" id="vaultForumMeta">Здесь можно создать отдельную группу для сохранённых сообщений.</div>
-
-          </div>
-
-          <div style="display:flex;gap:8px;">
-
-            <a href="#" target="_blank" class="btn btn-sm hidden" id="vaultForumLink" rel="noopener noreferrer">В Telegram</a>
-
-            <button type="button" class="btn btn-sm btn-primary" id="btnSyncVaultForum">Создать архив в Telegram</button>
-
-          </div>
-
-        </div>
-
-        </div></details></div></details>
-    </section>
+</section>
 
 
 
     <section class="view" id="view-stealth" aria-labelledby="heading-stealth">
+      <button type="button" class="chat-inbox-back" data-home-tab="system">‹ Профиль</button>
 
-      <div class="page-head"><div><h1 id="heading-stealth">Автоматизация</h1><p>Правила и задачи для ваших аккаунтов.</p></div><div class="page-actions"></div></div><div class="scope-note" id="ruleScopeNote" role="status">Выберите аккаунт вверху. Без выбора изменения применяются ко всем аккаунтам.</div>
+      <div class="page-head"><div><h1 id="heading-stealth">Функции</h1></div><div class="page-actions"></div></div><div class="scope-note" id="ruleScopeNote" role="status">Выберите аккаунт вверху. Без выбора изменения применяются ко всем аккаунтам.</div>
 <div class="section-tabs" role="group" aria-label="Раздел автоматизации"><button type="button" class="active" data-auto-tab="rules" aria-pressed="true">Правила</button><button type="button" data-auto-tab="tasks" aria-pressed="false">Задачи</button><button type="button" data-auto-tab="sync" aria-pressed="false">Каналы</button><button type="button" data-auto-tab="reactions" aria-pressed="false">Реакции</button></div>
 <div id="auto-sync" class="auto-pane" hidden>
-  <div class="sync-intro"><span class="eyebrow">Подключите один раз</span><h2>Канал становится вашим архивом</h2><p>История загрузится в фоне. Новые публикации будут добавляться автоматически, пока задача включена.</p></div>
+  <div class="sync-intro"><h2>Архив каналов и групп</h2><p>История загрузится в фоне. Новые публикации будут добавляться автоматически, пока задача включена.</p></div>
   <div class="card sync-create">
     <div class="field"><label for="syncSource">Канал или группа</label><input id="syncSource" class="input" placeholder="@канал, ссылка t.me или ID"><button class="btn" type="button" id="btnSyncSources">Выбрать из моих чатов</button><div id="syncSourceList"></div></div>
     <div class="field"><label for="syncMode">С чего начать</label><select class="input" id="syncMode"><option value="recent">Последние 100 сообщений</option><option value="all">Вся доступная история</option><option value="new">Только новые публикации</option></select></div>
@@ -329,22 +322,22 @@
   <div class="sec-head"><span>Мои источники</span><button class="btn btn-sm" id="btnSyncRefresh" type="button">Обновить</button></div><div id="syncJobsList" aria-live="polite"></div>
 </div>
 <div id="auto-reactions" class="auto-pane" hidden>
-  <div class="sync-intro"><span class="eyebrow">История остаётся</span><h2>Поставил. Передумал. Сохранилось.</h2><p>Реакции на ваши сообщения в выбранной области сохранения. Снятие реакции добавляет запись в историю.</p></div>
+  <div class="sync-intro"><h2>История реакций</h2><p>Реакции на ваши сообщения в выбранной области сохранения. Снятие реакции добавляет запись в историю.</p></div>
   <div class="toolbar"><div class="field flex1"><label for="reactionQuery">Найти среди загруженных событий</label><input class="input" id="reactionQuery" type="search" placeholder="Имя, чат, текст или реакция"></div><button class="btn" id="btnReactionRefresh" type="button">Обновить</button></div>
   <p class="form-note">Время — момент фиксации. Автор отображается, если Telegram его раскрывает. События во время отсутствия связи могут быть неполными.</p>
   <div id="reactionHistoryList" aria-live="polite"></div><button type="button" class="btn" id="btnReactionMore" hidden>Ещё события</button>
 </div>
-<div id="auto-rules" class="auto-pane"><div class="sec-head"><span class="sec-title">Сохранение</span></div>
+<div id="auto-rules" class="auto-pane"><div class="sec-head"><span class="sec-title">Что сохранять</span></div><p class="form-note rules-delivery-note">События видны в вебапе. При включённой доставке они также приходят в темы группы сейфа.</p>
 
       <div class="card card-flush">
 
-        <div class="row"><div><div class="row-title">Сохранять удалённые</div><div class="row-sub">Сохранять копии удалённых сообщений и файлов</div></div><label class="switch"><input type="checkbox" class="trigger-sw" disabled data-trigger="anti_delete" aria-label="Сохранять удалённые"><span class="slider"></span></label></div>
+        <div class="row"><div><div class="row-title">Сохранять удалённые</div><div class="row-sub">Текст и вложения, если они успели сохраниться</div></div><label class="switch"><input type="checkbox" class="trigger-sw" disabled data-trigger="anti_delete" aria-label="Сохранять удалённые"><span class="slider"></span></label></div>
 
-        <div class="row"><div><div class="row-title">Сохранять изменения</div><div class="row-sub">Показывать исходный текст до редактирования</div></div><label class="switch"><input type="checkbox" class="trigger-sw" disabled data-trigger="anti_edit" aria-label="Сохранять изменения"><span class="slider"></span></label></div>
+        <div class="row"><div><div class="row-title">Сохранять изменения</div><div class="row-sub">Текст до правки и после неё</div></div><label class="switch"><input type="checkbox" class="trigger-sw" disabled data-trigger="anti_edit" aria-label="Сохранять изменения"><span class="slider"></span></label></div>
 
         <div class="row"><div><div class="row-title">Сохранять одноразовые фото и видео</div><div class="row-sub">Автосохранение одноразовых медиа в архив</div></div><label class="switch"><input type="checkbox" class="trigger-sw" disabled data-trigger="auto_ttl" aria-label="Сохранять одноразовые фото и видео"><span class="slider"></span></label></div>
 
-        <div class="row"><div><div class="row-title">Следить за реакциями</div><div class="row-sub">Фиксировать даже быстро снятые реакции</div></div><label class="switch"><input type="checkbox" class="trigger-sw" disabled data-trigger="reaction_spy" aria-label="Следить за реакциями"><span class="slider"></span></label></div>
+        <div class="row"><div><div class="row-title">Следить за реакциями</div><div class="row-sub">Сохранять полученные события добавления и снятия реакций</div></div><label class="switch"><input type="checkbox" class="trigger-sw" disabled data-trigger="reaction_spy" aria-label="Следить за реакциями"><span class="slider"></span></label></div>
 
         <div class="row"><div><div class="row-title">Расшифровка голосовых</div><div class="row-sub">Автоматический перевод аудио в текст</div></div><label class="switch"><input type="checkbox" class="trigger-sw" disabled data-trigger="silent_ear" aria-label="Расшифровка голосовых"><span class="slider"></span></label></div>
 
@@ -423,7 +416,7 @@
 
     <section class="view" id="view-system" aria-labelledby="heading-system">
 
-      <div class="page-head"><div><h1 id="heading-system">Настройки</h1><p>Профиль, оформление и обслуживание приложения.</p></div><div class="page-actions"></div></div><div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+      <div class="page-head"><div><h1 id="heading-system">Профиль</h1></div><div class="page-actions"></div></div><div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
 
         <div style="display:flex;align-items:center;gap:12px;">
 
@@ -451,11 +444,36 @@
 
 
 
+      <div class="profile-links" aria-label="Управление">
+        <button type="button" class="profile-link" data-home-tab="farm"><strong>Аккаунты</strong><span>Подключения и состояние</span></button>
+        <button type="button" class="profile-link" data-home-tab="stealth"><strong>Функции</strong><span>Что сохранять и куда доставлять</span></button>
+      </div>
+      <section class="profile-forum" aria-label="Сейф в Telegram"><div class="card vault-banner">
+
+          <div>
+
+            <div class="row-title" id="vaultForumTitle">Сейф в Telegram</div>
+
+            <div class="row-sub" id="vaultForumMeta">Логи по чатам приходят в отдельные темы группы сейфа.</div>
+
+          </div>
+
+          <div style="display:flex;gap:8px;">
+
+            <a href="#" target="_blank" class="btn btn-sm hidden" id="vaultForumLink" rel="noopener noreferrer">В Telegram</a>
+
+            <button type="button" class="btn btn-sm btn-primary" id="btnSyncVaultForum">Подключить группу</button>
+
+          </div>
+
+        </div>
+
+</section>
       <div class="card card-flush">
 
         <div class="row"><span class="row-sub">Статус сессии</span><span class="tag" id="opWorkerStatus">Ожидание</span></div>
 
-        <div class="row"><span class="row-sub">Группа архива</span><span class="tag" id="opSafeChannel">—</span></div>
+
 
         <div class="row">
 
@@ -507,7 +525,15 @@
 
 
 
-      </div></details><div class="card card-flush"><div class="row"><label for="uxMotion">Анимации</label><select class="input" id="uxMotion"><option value="lively">Выразительные</option><option value="quiet">Спокойные</option></select></div><div class="row"><label for="uxDensity">Плотность</label><select class="input" id="uxDensity"><option value="comfortable">Свободная</option><option value="compact">Компактная</option></select></div><div class="row"><span class="row-sub">Подсказки появляются один раз, рядом с действием.</span><button class="btn btn-sm" type="button" id="btnResetHints">Вернуть подсказки</button></div></div><details class="disclosure"><summary>Помощь и диагностика</summary><div class="disclosure-body"><p class="form-note">Подключите аккаунт, откройте «Автоматизацию» и выберите нужные правила. События появятся в ленте, сохранённые сообщения — в архиве.</p><p class="form-note">Отчёт содержит версию интерфейса, состояние связи и количество подключений. Его можно скопировать и передать поддержке.</p><button type="button" class="btn" id="btnDiagnostics">Показать отчёт</button></div></details><div class="danger-zone"><h2>Остановка работы</h2><p>Остановит подключения всех аккаунтов. Их можно запустить снова в разделе «Аккаунты».</p><button type="button" class="btn btn-danger btn-block" id="btnPanicFreeze">Остановить все подключения</button>
+      </div></details><div class="card card-flush" hidden><div class="row"><label for="uxMotion">Анимации</label><select class="input" id="uxMotion"><option value="lively">Выразительные</option><option value="quiet">Спокойные</option></select></div><div class="row"><label for="uxDensity">Плотность</label><select class="input" id="uxDensity"><option value="comfortable">Свободная</option><option value="compact">Компактная</option></select></div><div class="row"><span class="row-sub">Подсказки появляются один раз, рядом с действием.</span><button class="btn btn-sm" type="button" id="btnResetHints">Вернуть подсказки</button></div></div><details class="disclosure"><summary>Помощь и диагностика</summary><div class="disclosure-body"><p class="form-note">Подключите аккаунт и включите нужные правила в разделе «Функции». События появятся в «Чатах», сохранённые сообщения — в «Сейфе».</p><p class="form-note">Отчёт содержит версию интерфейса, состояние связи и количество подключений. Его можно скопировать и передать поддержке.</p><button type="button" class="btn" id="btnDiagnostics">Показать отчёт</button></div></details><details class="disclosure"><summary>Инструменты</summary><div class="disclosure-body"><button type="button" class="btn btn-block" id="btnOpenFakeshot">Макет переписки</button></div></details><details class="disclosure archive-maintenance"><summary>Хранение</summary><div class="disclosure-body"><div class="sec-head"><span class="sec-title">Хранение</span></div>
+
+      <div class="card" style="display:flex;flex-direction:column;gap:8px;">
+
+        <button type="button" class="btn btn-block" id="btnClearCache">Удалить кэш старше 7 дней</button>
+
+        </div>
+
+</div></details><div class="danger-zone"><h2>Остановка работы</h2><p>Остановит подключения всех аккаунтов. Их можно запустить снова в разделе «Аккаунты».</p><button type="button" class="btn btn-danger btn-block" id="btnPanicFreeze">Остановить все подключения</button>
 
       </div></section>
 
@@ -629,7 +655,29 @@
 
       <div class="modal-body" style="display:flex;flex-direction:column;gap:8px;">
 
-        <p class="form-note">Макет — созданное изображение, а не настоящая переписка.</p><div class="toolbar" style="margin-bottom:0;">
+        <p class="form-note studio-note">Макет — созданное изображение, а не настоящая переписка.</p>
+        <div class="studio-preview"><div class="sec-head"><span>Предпросмотр</span><span id="fakePreviewStatus" role="status">Обновляется автоматически</span></div><div class="studio-device"><iframe id="fakeLivePreview" title="Предпросмотр макета переписки" sandbox="allow-scripts" scrolling="no"></iframe></div></div>
+        <div class="studio-composer">
+          <div class="field studio-message-input">
+            <label for="fakeMsgText">Текст сообщения</label>
+            <textarea class="input" id="fakeMsgText" rows="2" placeholder="Напишите сообщение"></textarea>
+          </div>
+          <div class="field">
+            <label for="fakeMsgTime">Время</label>
+            <input type="text" class="input" id="fakeMsgTime" value="13:22" placeholder="ЧЧ:ММ">
+          </div>
+          <div class="field">
+            <label for="fakeMsgSide">Отправитель</label>
+            <select class="input" id="fakeMsgSide"><option value="in">Собеседник</option><option value="out">Я</option></select>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary" id="btnFakeAddMsg">Добавить</button>
+
+          <div id="fakeMsgList" style="display:flex;flex-direction:column;gap:5px;margin-bottom:8px;"></div>
+
+        </div>
+
+        <details class="studio-disclosure"><summary>Профиль и оформление</summary>
+<div class="toolbar" style="margin-bottom:0;">
 
           <div class="field flex1"><label for="fakeTargetUser">Профиль</label><input type="text" class="input flex1" id="fakeTargetUser" placeholder="ID, @username или t.me/username" autocomplete="off" spellcheck="false" aria-describedby="fakeLookupStatus" aria-label="Профиль">
 
@@ -652,7 +700,8 @@
 
           </div><div class="field"><label for="fakeSubtitle">Подпись</label><input type="text" class="input" id="fakeSubtitle" value="" placeholder="Статус (авто)" aria-label="Подпись">
 
-          </div><div class="field"><label for="fakeTime">Время в статусе</label><input type="text" class="input" id="fakeTime" value="13:22" placeholder="Время" aria-label="Время в статусе">
+          </div></div>
+          <div class="studio-extra"><div class="field"><label for="fakeTime">Время в статусе</label><input type="text" class="input" id="fakeTime" value="13:22" placeholder="Время" aria-label="Время в статусе">
 
           </div><div class="field"><label for="fakeBattery">Заряд батареи, %</label><input type="number" class="input" id="fakeBattery" value="86" min="1" max="100" placeholder="Заряд %" aria-label="Заряд батареи, %">
 
@@ -688,30 +737,8 @@
 
         </div>
 
-        <div style="border-top:1px solid var(--border);padding-top:8px;">
-
-          <div class="toolbar">
-
-            <div class="field flex1"><label for="fakeMsgText">Текст сообщения</label><textarea class="input flex1" id="fakeMsgText" rows="2" placeholder="Текст сообщения..." aria-label="Текст сообщения"></textarea>
-
-            </div><div class="field" style="width:68px;"><label for="fakeMsgTime">Время сообщения</label><input type="text" class="input" id="fakeMsgTime" value="13:22" placeholder="Время" title="Время сообщения" aria-label="Время сообщения">
-
-            </div><div class="field" style="max-width:110px;"><label for="fakeMsgSide">Отправитель</label><select class="input" id="fakeMsgSide" aria-label="Отправитель">
-
-              <option value="in">Собеседник</option>
-
-              <option value="out">Я</option>
-
-            </select>
-
-            </div><button type="button" class="btn btn-sm btn-primary" id="btnFakeAddMsg">Добавить</button>
-
-          </div>
-
-          <div id="fakeMsgList" style="display:flex;flex-direction:column;gap:5px;margin-bottom:8px;"></div>
-
-        </div>
-
+</details>
+        <details class="studio-disclosure"><summary>Дополнительно для сообщения</summary>
         <div class="studio-extra">
           <div class="field"><label for="fakeReplyName">Ответ кому</label><input class="input" id="fakeReplyName" maxlength="80" placeholder="Имя автора цитаты"></div>
           <div class="field"><label for="fakeReplyText">Цитата в новом сообщении</label><input class="input" id="fakeReplyText" maxlength="300" placeholder="Необязательно"></div>
@@ -729,7 +756,8 @@
           <div class="field"><label for="fakeDuration">Длительность голосового</label><input class="input" id="fakeDuration" value="0:12" maxlength="6"></div>
           <div class="field"><label for="fakePhoto">Фото в новом сообщении (до 512 КБ)</label><input class="input" id="fakePhoto" type="file" accept="image/png,image/jpeg,image/webp"></div>
         </div>
-        <div class="studio-preview"><div class="sec-head"><span>Предпросмотр</span><span id="fakePreviewStatus" role="status">Обновляется автоматически</span></div><div class="studio-device"><iframe id="fakeLivePreview" title="Предпросмотр макета переписки" sandbox="allow-scripts" scrolling="no"></iframe></div></div>
+
+</details>
         <button type="button" class="btn btn-primary btn-block" id="btnFakeRender">Создать изображение</button>
 
         <div id="fakePreviewWrap" style="display:none;text-align:center;margin-top:8px;">
@@ -792,7 +820,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="forms.js?v=20261130.15" defer></script><script src="ux.js?v=20261130.15"></script><script src="automation.js?v=20261130.15" defer></script><script src="profile_lookup.js?v=20261130.15" defer></script><script src="app.js?v=20261130.15" defer></script><div class="legacy-controls" hidden inert aria-hidden="true"><button type="button" class="tier-btn" id="userTierBadge">Тариф</button>
+  <script src="forms.js?v=20261130.19" defer></script><script src="ux.js?v=20261130.19"></script><script src="automation.js?v=20261130.19" defer></script><script src="request.js?v=20261130.19" defer></script><script src="profile_lookup.js?v=20261130.19" defer></script><script src="app.js?v=20261130.19" defer></script><div class="legacy-controls" hidden inert aria-hidden="true"><button type="button" class="tier-btn" id="userTierBadge">Тариф</button>
 
       <button type="button" class="btn btn-sm" id="btnChatDossier">О чате</button>
 
@@ -816,7 +844,7 @@
 
             </select>
 
-          </div><button type="button" class="btn btn-block" id="btnOpenFakeshot">Макет переписки</button>
+          </div>
 
         <details class="disclosure"><summary>Дополнительные инструменты</summary><div class="disclosure-body"><div class="sec-head"><span class="sec-title">Слежка за онлайном</span></div>
 

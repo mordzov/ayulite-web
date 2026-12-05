@@ -336,6 +336,16 @@
           <div id="keywordTrapList" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
         </div>
 
+        <div style="padding:12px 14px;border-top:1px solid var(--border);">
+          <div class="row-title" style="margin-bottom:2px;">Выгрузка из закрытых каналов</div>
+          <div class="row-sub" style="margin-bottom:10px;">Вставьте ссылку на пост из закрытого канала или канала с запретом пересылки — текст, фото, видео и альбомы автоматически сохранятся в «Избранное».</div>
+          <div class="toolbar" style="margin-bottom:0;">
+            <div class="field flex1"><label for="inputSavePostLink">Ссылка на пост</label><input type="text" id="inputSavePostLink" class="input flex1" placeholder="https://t.me/c/1234567890/42" aria-label="Ссылка на пост"></div>
+            <button type="button" class="btn btn-sm btn-primary" id="btnSavePostToSaved">В Избранное</button>
+          </div>
+          <div id="savePostStatus" class="row-sub" style="margin-top:6px;" role="status" aria-live="polite"></div>
+        </div>
+
       </div></div>
     </section>
 

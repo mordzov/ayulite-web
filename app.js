@@ -1959,6 +1959,51 @@
       } catch (err) { toast(err.message, 'err'); }
     });
 
+    // Выгрузка постов из закрытых / защищённых каналов в Избранное по ссылке
+    const runSavePostByLink = async () => {
+      const input = $('inputSavePostLink');
+      const btn = $('btnSavePostToSaved');
+      const statusEl = $('savePostStatus');
+      const raw = (input?.value || '').trim();
+      if (!raw) return toast('Вставьте ссылку на пост Telegram', 'err');
+      const links = raw.split(/[\s,]+/).map(s => s.trim()).filter(s => s.includes('t.me/'));
+      if (!links.length) return toast('Нужна ссылка формата https://t.me/...', 'err');
+      const sid = $('selectTrapSession')?.value || state.selectedSessionId || '';
+      if (btn) btn.disabled = true;
+      if (statusEl) statusEl.textContent = 'Скачиваю и отправляю в Избранное…';
+      let totalFetched = 0, totalMedia = 0, lastErr = '';
+      try {
+        for (const link of links) {
+          try {
+            const res = await api('/api/snatcher/download', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ user_id: state.userId, session_id: sid, link, count: 1 })
+            });
+            totalFetched += Number(res.fetched || 0);
+            totalMedia += Number(res.media_count || 0);
+          } catch (e) {
+            lastErr = e.message || 'Ошибка выгрузки';
+          }
+        }
+        if (totalFetched > 0) {
+          if (input) input.value = '';
+          const msg = `Сохранено в Избранное: ${totalFetched} (медиа: ${totalMedia})`;
+          if (statusEl) statusEl.textContent = msg;
+          toast(msg, 'ok');
+        } else {
+          if (statusEl) statusEl.textContent = lastErr || 'Не удалось сохранить пост';
+          toast(lastErr || 'Не удалось сохранить пост', 'err');
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
+    $('btnSavePostToSaved')?.addEventListener('click', runSavePostByLink);
+    $('inputSavePostLink')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); runSavePostByLink(); }
+    });
+
     // Proxies
     $('btnProxyAdd')?.addEventListener('click', async () => {
       const proxy_type = $('selectProxyType')?.value || 'socks5';

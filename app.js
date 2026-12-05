@@ -304,8 +304,8 @@
     return null;
   }
 
-  async function resolveApiUrl() {
-    if (state.resolvePromise) return state.resolvePromise;
+  async function resolveApiUrl(forceFresh = false) {
+    if (state.resolvePromise && !forceFresh) return state.resolvePromise;
     state.resolvePromise = (async () => {
       const q = new URLSearchParams(window.location.search);
       const qApi = q.get('api');
@@ -318,13 +318,37 @@
         if (!seen.has(clean)) { seen.add(clean); candidates.push(clean); }
       };
 
+      const applyHit = (hit) => {
+        const changed = state.apiUrl !== hit.url;
+        state.apiUrl = hit.url;
+        writePreference('ayulite_api_url', hit.url);
+        setStatus(true, `${hit.ms}ms`);
+        if (changed || !state.ws || state.ws.readyState !== WebSocket.OPEN) connectWebSocket();
+        return true;
+      };
+
+      const tunnelPromise = fetch('tunnel.json?v=' + Date.now(), { cache: 'no-store' })
+        .then(r => r.ok ? r.json() : null)
+        .then(j => (j && typeof j.api_url === 'string' && /^https?:\/\//.test(j.api_url)) ? j.api_url.replace(/\/$/, '') : null)
+        .catch(() => null);
+
       if (host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0') {
         pushCand(window.location.origin);
       }
+
+      // При перезапуске сервера сначала проверяем свежий tunnel.json
+      if (forceFresh) {
+        const freshUrl = await tunnelPromise;
+        if (freshUrl) {
+          pushCand(freshUrl);
+          const freshHit = await pingBase(freshUrl, 4500);
+          if (freshHit) return applyHit(freshHit);
+        }
+      }
+
       pushCand(qApi);
       pushCand(readPreference('ayulite_api_url'));
 
-      // Параллельно пробуем прямые кандидаты и читаем tunnel.json (без блокировки старта)
       const firstWin = async (urls, timeoutMs) => {
         if (!urls.length) return null;
         return new Promise((resolve) => {
@@ -339,29 +363,16 @@
         });
       };
 
-      const tunnelPromise = fetch('tunnel.json?v=' + Date.now(), { cache: 'no-store' })
-        .then(r => r.ok ? r.json() : null)
-        .then(j => (j && typeof j.api_url === 'string' && /^https?:\/\//.test(j.api_url)) ? j.api_url.replace(/\/$/, '') : null)
-        .catch(() => null);
-
-      const applyHit = (hit) => {
-        const changed = state.apiUrl !== hit.url;
-        state.apiUrl = hit.url;
-        writePreference('ayulite_api_url', hit.url);
-        setStatus(true, `${hit.ms}ms`);
-        if (changed) connectWebSocket();
-        return true;
-      };
-
-      // Быстрый путь: если ?api= или локальный хост ответили сразу — не ждём tunnel.json
       const fastHit = await firstWin(candidates, 4000);
       if (fastHit) return applyHit(fastHit);
 
-      const tunnelUrl = await tunnelPromise;
-      if (tunnelUrl && !seen.has(tunnelUrl)) {
-        pushCand(tunnelUrl);
-        const tunnelHit = await pingBase(tunnelUrl, 4500);
-        if (tunnelHit) return applyHit(tunnelHit);
+      if (!forceFresh) {
+        const tunnelUrl = await tunnelPromise;
+        if (tunnelUrl && !seen.has(tunnelUrl)) {
+          pushCand(tunnelUrl);
+          const tunnelHit = await pingBase(tunnelUrl, 4500);
+          if (tunnelHit) return applyHit(tunnelHit);
+        }
       }
 
       state.apiUrl = (candidates[0] || window.location.origin).replace(/\/$/, '');
@@ -402,7 +413,19 @@
     try {
       const {response:res,body}=await window.AyuRequest.request(full,opts);
       let payload;
-      try {payload=JSON.parse(body);} catch(_) {throw new Error('Сервер вернул некорректный ответ. Попробуйте обновить страницу');}
+      let badGateway = res.status === 502 || res.status === 503 || res.status === 504;
+      try {
+        payload=JSON.parse(body);
+      } catch(_) {
+        badGateway = true;
+      }
+      if (badGateway) {
+        if (!opts._retried && !path.startsWith('http')) {
+          const recovered = await resolveApiUrl(true);
+          if (recovered) return api(path, { ...opts, _retried: true });
+        }
+        throw new Error('Сервер перезапускается. Попробуйте через пару секунд');
+      }
       if (!res.ok) {
         const err = payload || {};
         if (res.status === 413 && path.includes('/chat/fakeshot')) err.message='Макет слишком большой. Уменьшите число или размер фотографий.';
@@ -416,8 +439,11 @@
       return payload;
     } catch (e) {
       if (e.name === 'TypeError' || e.name === 'RequestTimeoutError') {
+        if (!opts._retried && !path.startsWith('http')) {
+          const recovered = await resolveApiUrl(true);
+          if (recovered) return api(path, { ...opts, _retried: true });
+        }
         setStatus(false, 'Offline');
-        resolveApiUrl().catch(() => {});
       }
       throw e;
     }
@@ -1284,7 +1310,16 @@
       if (document.hidden) return;
       const delay = Math.min(25000, 1500 * Math.pow(2, state.wsReconnectAttempt));
       state.wsReconnectAttempt = Math.min(state.wsReconnectAttempt + 1, 5);
-      state.reconnectTimer = setTimeout(connectWebSocket, delay);
+      state.reconnectTimer = setTimeout(async () => {
+        if (state.wsReconnectAttempt >= 2) {
+          const switched = await resolveApiUrl(true);
+          if (switched) {
+            Promise.allSettled([loadFeed(), loadState(), loadVaultOverview()]);
+            return;
+          }
+        }
+        connectWebSocket();
+      }, delay);
     };
   }
 
@@ -1426,46 +1461,8 @@
       }
     });
 
-    // Command Palette
-    const cmds = [
-      { title: 'Главная и события', hint: 'Раздел', run: () => switchTab('feed') },
-      { title: 'Сейф сообщений', hint: 'Раздел', run: () => switchTab('vault') },
-      { title: 'Функции', hint: 'Раздел', run: () => switchTab('stealth') },
-      { title: 'Аккаунты и соединение', hint: 'Раздел', run: () => switchTab('farm') },
-      { title: 'Настройки и тариф', hint: 'Раздел', run: () => switchTab('system') },
-      { title: 'Скачать медиа', hint: 'Вручную', run: () => openModal('modalSnatcher') },
-      { title: 'Подключить аккаунт', hint: 'Аккаунты', run: () => openModal('modalAddSession') },
-      { title: 'Восстановить подключения', hint: 'Соединение', run: () => $('btnFarmRecover')?.click() },
-      { title: 'Очистить кэш (> 7 дн.)', hint: 'Настройки', run: () => $('btnClearCache')?.click() },
-    ];
-    function renderCmds(q = '') {
-      const list = $('cmdList');
-      if (!list) return;
-      const ql = q.trim().toLowerCase();
-      const filtered = cmds.filter(c => !ql || c.title.toLowerCase().includes(ql) || c.hint.toLowerCase().includes(ql));
-      list.innerHTML = filtered.map((c, idx) =>
-        `<button type="button" class="cmd-item" data-cmd-idx="${idx}"><span>${esc(c.title)}</span><span class="tag">${esc(c.hint)}</span></button>`
-      ).join('') || '<div class="empty">Ничего не найдено</div>';
-      list._filtered = filtered;
-    }
-    $('cmdList')?.addEventListener('click', (e) => {
-      const b = e.target.closest('.cmd-item');
-      if (!b) return;
-      const item = $('cmdList')._filtered?.[Number(b.dataset.cmdIdx)];
-      closeModal('modalCmd');
-      if (item) item.run();
-    });
-    $('btnCmdOpen')?.addEventListener('click', () => {
-      renderCmds('');
-      openModal('modalCmd');
-      setTimeout(() => $('cmdSearchInput')?.focus(), 50);
-    });
-    $('cmdSearchInput')?.addEventListener('input', (e) => renderCmds(e.target.value));
     document.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        $('btnCmdOpen')?.click();
-      } else if (e.key === 'Escape') {
+      if (e.key === 'Escape') {
         document.querySelectorAll('.modal.open').forEach(m => closeModal(m.id));
         document.body.classList.remove('modal-open');
       }

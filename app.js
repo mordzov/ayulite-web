@@ -53,7 +53,12 @@
     stateRequest: 0,
     fakeMessages: [{ sender: 'Собеседник', text: 'Всё готово к отправке.', is_out: false, time: '11:06' }],
     ws: null,
+    wsReconnectAttempt: 0,
     reconnectTimer: null,
+    wsPingTimer: null,
+    isAdmin: false,
+    plansCache: null,
+    triggerSeq: {},
     resolvePromise: null,
     promoDraft: null,
   };
@@ -84,6 +89,53 @@
       else if (['error', 'success', 'warning'].includes(type)) hf.notificationOccurred(type);
       else hf.impactOccurred(type);
     } catch (_) {}
+  }
+
+  function syncTelegramChromeColors() {
+    try {
+      if (!tg) return;
+      const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+      const bg = isLight ? '#f5f5f6' : '#151619';
+      const header = isLight ? '#ffffff' : '#1c1e22';
+      tg.setBackgroundColor?.(bg);
+      tg.setHeaderColor?.(header);
+    } catch (_) {}
+  }
+
+  function canNavigateBack() {
+    if (document.querySelector('.modal.open')) return true;
+    if (state.activeTab === 'feed' && state.eventChat) return true;
+    if (state.activeTab === 'vault' && $('view-vault')?.classList.contains('vault-conversation-open')) return true;
+    if (state.activeTab === 'farm') return true;
+    return false;
+  }
+
+  function syncTelegramBackButton() {
+    try {
+      const bb = tg?.BackButton;
+      if (!bb) return;
+      if (canNavigateBack()) bb.show();
+      else bb.hide();
+    } catch (_) {}
+  }
+
+  function handleTelegramBack() {
+    const openModals = [...document.querySelectorAll('.modal.open')];
+    if (openModals.length) {
+      closeModal(openModals[openModals.length - 1].id);
+      return;
+    }
+    if (state.activeTab === 'feed' && state.eventChat) {
+      $('btnEventInboxBack')?.click();
+      return;
+    }
+    if (state.activeTab === 'vault' && $('view-vault')?.classList.contains('vault-conversation-open')) {
+      $('btnBackToChats')?.click();
+      return;
+    }
+    if (state.activeTab === 'farm') {
+      switchTab('system');
+    }
   }
 
   function toast(msg, kind = 'info') {
@@ -132,6 +184,7 @@
     const first = id === 'modalFakeshot' ? modal.querySelector('[data-close-modal]') :
       modal.querySelector('input:not([type="checkbox"]),textarea,select') || modal.querySelector('.modal-body button,[data-close-modal]');
     requestAnimationFrame(() => first?.focus({preventScroll: id === 'modalFakeshot'}));
+    syncTelegramBackButton();
     haptic('light');
   }
 
@@ -160,6 +213,7 @@
     const previous = modalFocus.get(id);
     if (previous?.isConnected) previous.focus();
     modalFocus.delete(id);
+    syncTelegramBackButton();
   }
 
   document.addEventListener('keydown', (event) => {
@@ -204,15 +258,20 @@
       el.setAttribute('role', 'dialog');
       el.setAttribute('aria-modal', 'true');
       el.setAttribute('aria-labelledby', 'connectionSetupTitle');
-      el.style.cssText = 'position:fixed;inset:0;z-index:9998;background:var(--bg, #151619);display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto;';
-      el.innerHTML = `<div class="card" style="max-width:420px;padding:24px;">
-        <h2 id="connectionSetupTitle">Завершите подключение</h2>
-        <p>Для работы нужны Userbot и автоматизация чатов одного Telegram-аккаунта.</p>
-        <p id="connectionSetupStatus" role="status"></p>
-        <p>Откройте чат с этим ботом и отправьте <b>/connections</b>. Там доступны подключение и проверка обоих шагов.</p>
-        <button type="button" class="btn btn-primary" id="connectionSetupRetry">Проверить подключения</button>
+      el.style.cssText = 'position:fixed;inset:0;z-index:9990;background:var(--bg, #151619);display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto;';
+      el.innerHTML = `<div class="card setup-card" style="max-width:420px;width:100%;padding:24px;display:flex;flex-direction:column;gap:12px;">
+        <h2 id="connectionSetupTitle" style="margin:0;">Подключите аккаунт</h2>
+        <p style="margin:0;color:var(--text-2);font-size:14px;">Войдите в свой Telegram-аккаунт, чтобы открыть чаты, архив и настройки.</p>
+        <p id="connectionSetupStatus" role="status" style="margin:0;font-size:13px;"></p>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+          <button type="button" class="btn btn-primary btn-block" id="connectionSetupLoginBtn">Войти по номеру</button>
+          <button type="button" class="btn btn-block" id="connectionSetupRetry">Проверить подключение</button>
+        </div>
       </div>`;
       document.body.appendChild(el);
+      $('connectionSetupLoginBtn').onclick = () => {
+        openModal('modalAddSession');
+      };
       $('connectionSetupRetry').onclick = async () => {
         const button = $('connectionSetupRetry');
         button.disabled = true;
@@ -223,10 +282,11 @@
         } catch (_) { $('connectionSetupStatus').textContent = 'Не удалось проверить. Повторите попытку.'; }
         finally { button.disabled = false; }
       };
-      $('connectionSetupRetry').focus();
+      $('connectionSetupLoginBtn').focus();
     }
     const c = payload.connections || {};
-    $('connectionSetupStatus').textContent = `Userbot: ${c.userbot ? 'подключён' : 'нужно подключить'}. Автоматизация чатов: ${c.business ? 'подключена' : 'нужно подключить'}.`;
+    if ($('connectionSetupLoginBtn')) $('connectionSetupLoginBtn').hidden = Boolean(c.userbot);
+    $('connectionSetupStatus').textContent = c.userbot ? 'Аккаунт подключён ✓' : 'Аккаунт ещё не подключён.';
   }
 
   /* ================= API Discovery & Fetch ================= */
@@ -340,21 +400,41 @@
     }
   }
 
+  function syncNavIndicator() {
+    const dock = $('navDock');
+    const indicator = $('navIndicator');
+    if (!dock || !indicator) return;
+    const activeBtn = dock.querySelector('.nav-item.active');
+    if (!activeBtn) { indicator.style.opacity = '0'; return; }
+    const dockRect = dock.getBoundingClientRect();
+    const btnRect = activeBtn.getBoundingClientRect();
+    if (!btnRect.width || !btnRect.height) return;
+    indicator.style.opacity = '1';
+    indicator.style.width = `${btnRect.width}px`;
+    indicator.style.height = `${btnRect.height}px`;
+    indicator.style.transform = `translate3d(${btnRect.left - dockRect.left}px, ${btnRect.top - dockRect.top}px, 0)`;
+  }
+
   /* ================= Navigation & Theme ================= */
   function switchTab(tab) {
     if (!['feed', 'vault', 'stealth', 'farm', 'system'].includes(tab)) return;
+    if (state.activeTab !== tab) haptic('selection');
     state.scrollPositions[state.activeTab] = window.scrollY;
     state.activeTab = tab;
     document.dispatchEvent(new CustomEvent("ayulite:view", {detail:tab}));
     saveViewPreferences();
     if ($('accountScopeWrap')) $('accountScopeWrap').hidden = !['feed', 'vault', 'stealth'].includes(tab);
     document.querySelectorAll('.nav-item').forEach(b => {
-      const active = b.dataset.tab === tab || (b.dataset.tab === 'system' && ['farm','stealth'].includes(tab));
+      const active = b.dataset.tab === tab || (b.dataset.tab === 'system' && tab === 'farm');
       b.classList.toggle('active', active);
       b.setAttribute('aria-current', active ? 'page' : 'false');
     });
-    requestAnimationFrame(() => window.scrollTo({ top: state.scrollPositions[tab] || 0 }));
+    requestAnimationFrame(() => {
+      syncNavIndicator();
+      window.scrollTo({ top: state.scrollPositions[tab] || 0 });
+    });
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${tab}`));
+    syncTelegramBackButton();
 
     if (tab === 'feed') {
       renderFeed();
@@ -363,7 +443,6 @@
       loadVaultOverview();
     } else if (tab === 'stealth') {
       loadState();
-      loadSchedulerTasks();
       loadFarmAccounts();
     } else if (tab === 'farm') {
       loadFarmAll();
@@ -516,6 +595,7 @@
   function updateEventInboxHeading() {
     $('heading-feed').textContent = state.eventChat?.title || 'Чаты';
     $('btnEventInboxBack').hidden = !state.eventChat;
+    syncTelegramBackButton();
     $('chatInboxControls').hidden = Boolean(state.eventChat);
     $('inboxHeadingActions').hidden = Boolean(state.eventChat);
     const topic = $('inboxTopicLink');
@@ -762,6 +842,9 @@
       if ($('planUsage')) $('planUsage').textContent = `${countLabel(state.farmAccounts.length, 'аккаунт', 'аккаунта', 'аккаунтов')} из ${data.tier?.max_workers >= 999 ? '∞' : data.tier?.max_workers ?? '—'} · ${data.tier?.expires_display || 'Срок не указан'}`;
       if (data.tier) {
         const key = String(data.tier.key || '').toLowerCase();
+        const wasAdmin = state.isAdmin;
+        state.isAdmin = Boolean(data.is_admin) || key === 'creator' || key === 'owner' || key === 'admin';
+        if (state.isAdmin && !wasAdmin) loadProxies();
         state.tier = ({ creator: 'Владелец', owner: 'Владелец', pro: 'Pro', premium: 'Premium', ultimate: 'Premium', none: 'Базовый' })[key] || data.tier.name || 'Тариф';
         if ($('userTierBadge')) $('userTierBadge').textContent = state.tier;
         if ($('opTierBadge')) $('opTierBadge').textContent = state.tier;
@@ -776,15 +859,19 @@
           const premiumOnly = ['auto_ttl','silent_ear','stealth_typing','voip_guard'].includes(k);
           const locked = premiumOnly && Number(data.tier?.rank || 0) < 2;
           sw.disabled = locked || !data.workers_list?.some(w => w.id !== 'default');
-          let marker = sw.closest('.row').querySelector('.tier-feature-label');
+          const row = sw.closest('.row');
+          row.classList.toggle('is-locked', locked);
+          if (locked) row.dataset.lockedFeature = k;
+          else delete row.dataset.lockedFeature;
+          let marker = row.querySelector('.tier-feature-label');
           if (locked && !marker) {
             marker = document.createElement('span');
             marker.className = 'tier-feature-label tag';
             marker.textContent = 'Premium';
-            sw.closest('.row').querySelector('div').append(marker);
+            row.querySelector('div').append(marker);
           }
           if (!locked) marker?.remove();
-          sw.closest('.row').classList.toggle('is-enabled', sw.checked);
+          row.classList.toggle('is-enabled', sw.checked);
           sw.title = sw.indeterminate ? 'У аккаунтов разные настройки' : '';
           sw.setAttribute('aria-checked', sw.indeterminate ? 'mixed' : String(sw.checked));
         });
@@ -891,6 +978,7 @@
     document.dispatchEvent(new Event("ayulite:chat"));
     state.activeChatId = chatId;
     $('view-vault').classList.add('vault-conversation-open');
+    syncTelegramBackButton();
     state.activeChatTitle = title || `Чат ${chatId}`;
     $('archiveSearch').value = '';
     $('archiveType').value = 'all';
@@ -967,8 +1055,8 @@
     const box = $('onlineTrackerList');
     if (!box || !state.userId) return;
     try {
-      const res = await api(`/api/recon/online_tracker/${state.userId}`);
-      const entries = Object.entries(res.targets || {});
+      const res = await api('/api/automation/contacts?session_id=' + encodeURIComponent(state.selectedSessionId || (state.farmAccounts.length===1?state.farmAccounts[0].session_id:'')));
+      const entries = Object.entries(Object.fromEntries((res.items || []).map(item=>[item.id,item])));
       box.innerHTML = entries.length ? entries.map(([tid, info]) => `
         <div class="row" style="padding:8px 0;">
           <div>
@@ -987,7 +1075,6 @@
     await Promise.allSettled([
       loadFarmAccounts(),
       loadFarmHealth(),
-      loadSchedulerTasks(),
       loadProxies()
     ]);
   }
@@ -1005,8 +1092,6 @@
       if($('farmSubTabs'))$('farmSubTabs').hidden=accs.length===0;
       renderArchiveHealth();
       renderAccountPicker();
-      const taskAccount = $('scheduleAccount');
-      if (taskAccount) { const previous = taskAccount.value; taskAccount.innerHTML = accs.map(a => `<option value="${esc(a.session_id)}">${esc(a.account_name || 'Аккаунт')}</option>`).join(''); if (accs.some(a => a.session_id === previous)) taskAccount.value = previous; }
       updateScopeNote();
       if ($('accountCount')) $('accountCount').textContent = countLabel(accs.length, 'аккаунт', 'аккаунта', 'аккаунтов');
       if (!accs.length) {
@@ -1063,9 +1148,9 @@
         }
         const sel = $('selectTrapSession');
         if (sel) {
-          const cur = sel.value;
+          const prev = state.selectedSessionId || sel.value;
           sel.innerHTML = hRes.value.workers.map(w => `<option value="${esc(w.session_id)}">${esc(w.name)}</option>`).join('');
-          if (cur) sel.value = cur;
+          if (prev && hRes.value.workers.some(w => w.session_id === prev)) sel.value = prev;
           if (sel.value) loadKeywordTraps(sel.value);
         }
       }
@@ -1083,30 +1168,18 @@
       });
       const traps = res.traps || [];
       box.innerHTML = traps.length ? traps.map(t =>
-        `<button type="button" class="tag acc" data-trap-del="${esc(t)}" title="Нажмите чтобы удалить">${esc(t)} </button>`
+        `<button type="button" class="tag acc" data-trap-del="${esc(t)}" title="Нажмите, чтобы удалить">${esc(t)} ×</button>`
       ).join('') : '<span class="row-sub">Триггеры не заданы</span>';
-    } catch (_) {}
-  }
-
-  async function loadSchedulerTasks() {
-    const box = $('schedulerTasksList');
-    if (!box) return;
-    try {
-      const res = await api(`/api/scheduler/tasks/${state.userId}`);
-      const tasks = res.tasks || [];
-      if ($('scheduleZone')) $('scheduleZone').textContent = `Время сервера: ${res.server_time ? res.server_time.slice(11, 16) : '—'} · ${res.timezone || 'часовой пояс сервера'}. Задачи выполняются при работающем приложении.`;
-      box.innerHTML = tasks.length ? tasks.map(t => `
-        <div class="row" style="padding:7px 0;">
-          <div><div class="row-title">${esc(({contact_dump:'Сводка контактов',broadcast:'Отправка сообщения'})[t.task_type] || 'Задача')}</div><div class="row-sub">Ежедневно в ${String(t.cron_hour).padStart(2, '0')}:${String(t.cron_minute).padStart(2, '0')} · ${t.enabled === false ? 'Приостановлена' : 'Активна'}${t.next_run ? ' · Следующий запуск: ' + esc(t.next_run.slice(0,16).replace('T',' ')) : ''}</div></div>
-          <button type="button" class="btn btn-sm btn-danger" data-sched-del="${esc(t.task_id)}" aria-label="Удалить задачу">Удалить</button>
-        </div>
-      `).join('') : '<span class="row-sub">Задач нет</span>';
     } catch (_) {}
   }
 
   async function loadProxies() {
     const box = $('proxyPoolList');
     if (!box) return;
+    if (!state.isAdmin) {
+      box.innerHTML = '<span class="row-sub">Управление прокси доступно администратору</span>';
+      return;
+    }
     try {
       const res = await api('/api/farm/proxies');
       const list = res.proxies || [];
@@ -1124,7 +1197,11 @@
   /* ================= WebSocket ================= */
   function connectWebSocket() {
     if (!state.userId || !state.apiUrl) return;
-    if (state.ws) { try { state.ws.close(); } catch (_) {} }
+    clearTimeout(state.reconnectTimer);
+    if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) return;
+    clearInterval(state.wsPingTimer);
+    state.wsPingTimer = null;
+    if (state.ws) { try { state.ws.onclose = null; state.ws.close(); } catch (_) {} }
     const base = state.apiUrl;
     const proto = base.startsWith('https') ? 'wss:' : 'ws:';
     const host = base.replace(/^https?:\/\//, '').replace(/\/$/, '');
@@ -1132,8 +1209,18 @@
     const wsUrl = `${proto}//${host}/ws/${state.userId}${aq ? '?' + aq : ''}`;
 
     try { state.ws = new WebSocket(wsUrl); } catch (_) { return; }
-    state.ws.onopen = () => setStatus(true, 'Live');
+    state.ws.onopen = () => {
+      state.wsReconnectAttempt = 0;
+      setStatus(true, 'Live');
+      clearInterval(state.wsPingTimer);
+      state.wsPingTimer = setInterval(() => {
+        if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+          try { state.ws.send('ping'); } catch (_) {}
+        }
+      }, 18000);
+    };
     state.ws.onmessage = (ev) => {
+      if (ev.data === 'pong') return;
       try {
         const msg = JSON.parse(ev.data);
         if (msg.type === 'reaction_event' && msg.data) document.dispatchEvent(new CustomEvent('ayulite:reaction', {detail:msg.data}));
@@ -1154,7 +1241,12 @@
           if (msg.data.session_id && msg.data.session_id !== state.selectedSessionId) { loadState(); return; }
           state.triggers[msg.data.name] = Boolean(msg.data.enabled);
           const sw = document.querySelector(`.trigger-sw[data-trigger="${msg.data.name}"]`);
-          if (sw) sw.checked = Boolean(msg.data.enabled);
+          if (sw && !sw.dataset.saving) {
+            sw.checked = Boolean(msg.data.enabled);
+            sw.indeterminate = false;
+            sw.setAttribute('aria-checked', String(Boolean(msg.data.enabled)));
+            sw.closest('.row')?.classList.toggle('is-enabled', Boolean(msg.data.enabled));
+          }
         } else if (msg.type === 'worker_recovered') {
           toast(`Подключение восстановлено: ${msg.data?.name || ''}`, 'ok');
           if (state.activeTab === 'farm') loadFarmAll();
@@ -1163,7 +1255,12 @@
     };
     state.ws.onclose = () => {
       clearTimeout(state.reconnectTimer);
-      state.reconnectTimer = setTimeout(connectWebSocket, 5000);
+      clearInterval(state.wsPingTimer);
+      state.wsPingTimer = null;
+      if (document.hidden) return;
+      const delay = Math.min(25000, 1500 * Math.pow(2, state.wsReconnectAttempt));
+      state.wsReconnectAttempt = Math.min(state.wsReconnectAttempt + 1, 5);
+      state.reconnectTimer = setTimeout(connectWebSocket, delay);
     };
   }
 
@@ -1312,7 +1409,7 @@
       { title: 'Функции', hint: 'Раздел', run: () => switchTab('stealth') },
       { title: 'Аккаунты и соединение', hint: 'Раздел', run: () => switchTab('farm') },
       { title: 'Настройки и тариф', hint: 'Раздел', run: () => switchTab('system') },
-      { title: 'Скачать медиа', hint: 'Инструмент', run: () => openModal('modalSnatcher') },
+      { title: 'Скачать медиа', hint: 'Вручную', run: () => openModal('modalSnatcher') },
       { title: 'Подключить аккаунт', hint: 'Аккаунты', run: () => openModal('modalAddSession') },
       { title: 'Восстановить подключения', hint: 'Соединение', run: () => $('btnFarmRecover')?.click() },
       { title: 'Очистить кэш (> 7 дн.)', hint: 'Настройки', run: () => $('btnClearCache')?.click() },
@@ -1479,10 +1576,12 @@
     });
     $('btnBackToChats')?.addEventListener('click', () => {
       $('view-vault').classList.remove('vault-conversation-open');
+      state.activeChatId = null;
       state.eventReturn = null;
       $('btnBackToChatEvents').hidden = true;
       if ($('vaultConvWrap')) $('vaultConvWrap').style.display = 'none';
       if ($('vaultChatsCard')) $('vaultChatsCard').style.display = 'block';
+      syncTelegramBackButton();
     });
     $('btnSyncVaultForum')?.addEventListener('click', async () => {
       try {
@@ -1555,33 +1654,58 @@
       if (!sw) return;
       const name = sw.dataset.trigger;
       const val = sw.checked;
+      const prevVal = !val;
       const wasMixed = sw.getAttribute('aria-checked') === 'mixed';
-      const savingScope=state.selectedSessionId;
-      sw.disabled = true; sw.dataset.saving = 'true';
+      const savingScope = state.selectedSessionId;
+      const seq = (state.triggerSeq[name] || 0) + 1;
+      state.triggerSeq[name] = seq;
+      sw.dataset.saving = String(seq);
       const row = sw.closest('.row');
       let feedback = row.querySelector('.save-feedback');
       if (!feedback) { feedback = document.createElement('span'); feedback.className = 'save-feedback'; feedback.setAttribute('role', 'status'); row.querySelector('div').append(feedback); }
-      feedback.textContent = 'Сохраняется…';
-      haptic('medium');
+
+      // Optimistic UI: apply immediately without locking the switch
+      state.triggers[name] = val;
+      sw.indeterminate = false;
+      sw.setAttribute('aria-checked', String(val));
+      row.classList.toggle('is-enabled', val);
+      feedback.textContent = val ? 'Включено' : 'Выключено';
+      haptic('selection');
+
       try {
         await api('/api/action', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'toggle_trigger', trigger: name, value: val, user_id: state.userId, session_id: state.selectedSessionId })
         });
-        if(savingScope!==state.selectedSessionId){loadState();return;}
-        state.triggers[name]=val;
-        sw.indeterminate = false;
-        sw.setAttribute('aria-checked', String(val));
-        row.classList.toggle('is-enabled', val);
+        if (state.triggerSeq[name] !== seq) return;
+        if (savingScope !== state.selectedSessionId) { loadState(); return; }
         feedback.textContent = 'Сохранено';
+        clearTimeout(feedback._t);
+        feedback._t = setTimeout(() => { if (state.triggerSeq[name] === seq) feedback.textContent = ''; }, 1800);
       } catch (err) {
-        if(savingScope!==state.selectedSessionId){loadState();return;}
-        sw.checked = !val; sw.indeterminate = wasMixed;
-        sw.setAttribute('aria-checked',wasMixed?'mixed':String(!val));
-        feedback.textContent = 'Не сохранено. Повторите попытку';
+        if (state.triggerSeq[name] !== seq) return;
+        if (savingScope !== state.selectedSessionId) { loadState(); return; }
+        state.triggers[name] = wasMixed ? null : prevVal;
+        sw.checked = prevVal;
+        sw.indeterminate = wasMixed;
+        sw.setAttribute('aria-checked', wasMixed ? 'mixed' : String(prevVal));
+        row.classList.toggle('is-enabled', prevVal);
+        feedback.textContent = 'Не сохранено';
         toast(err.message, 'err');
-      } finally { delete sw.dataset.saving;sw.disabled=!state.settingsReady||!state.farmAccounts.length||(['auto_ttl','silent_ear','stealth_typing','voip_guard'].includes(name)&&state.tierRank<2); }
+      } finally {
+        if (state.triggerSeq[name] === seq) {
+          delete sw.dataset.saving;
+          sw.disabled = !state.settingsReady || !state.farmAccounts.length || (['auto_ttl', 'silent_ear', 'stealth_typing', 'voip_guard'].includes(name) && state.tierRank < 2);
+        }
+      }
+    });
+
+    $('view-stealth')?.addEventListener('click', (e) => {
+      const lockedRow = e.target.closest('.row.is-locked');
+      if (!lockedRow) return;
+      e.preventDefault();
+      openPaywallSheet(lockedRow.dataset.lockedFeature || 'premium');
     });
 
     // Online Tracker & Recon
@@ -1589,10 +1713,10 @@
       const target = ($('inputTrackerTarget')?.value || '').trim();
       if (!target) return;
       try {
-        const r = await api('/api/recon/online_tracker/toggle', {
+        const r = await api('/api/automation/contacts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user_id: state.userId, action: 'add', target_id: target, target_name: target })
+          body: JSON.stringify({ session_id: state.selectedSessionId || (state.farmAccounts.length===1?state.farmAccounts[0].session_id:''), action: 'add', target_id: target })
         });
         $('inputTrackerTarget').value = '';
         toast(r.message || 'Добавлено', 'ok');
@@ -1602,10 +1726,10 @@
     $('onlineTrackerList')?.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-tracker-del]');
       if (!b) return;
-      await api('/api/recon/online_tracker/toggle', {
+      await api('/api/automation/contacts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: state.userId, action: 'remove', target_id: b.dataset.trackerDel })
+        body: JSON.stringify({ session_id: state.selectedSessionId || (state.farmAccounts.length===1?state.farmAccounts[0].session_id:''), action: 'remove', target_id: b.dataset.trackerDel })
       });
       loadOnlineTracker();
     });
@@ -1766,74 +1890,52 @@
       } catch (err) { openDrawer('Ошибка', `<div class="empty">${esc(err.message)}</div>`); }
     });
 
-    // Keyword Traps
-    $('selectTrapSession')?.addEventListener('change', (e) => loadKeywordTraps(e.target.value));
-    $('btnTrapAdd')?.addEventListener('click', async () => {
-      const sid = $('selectTrapSession')?.value;
-      const kw = ($('inputTrapKeyword')?.value || '').trim();
-      if (!sid || !kw) return toast('Выберите сессию и введите слово', 'err');
+    // Keyword Traps (автоматическая синхронизация с выбранным аккаунтом, ввод по Enter и списком через запятую)
+    const addKeywordTraps = async () => {
+      const sel = $('selectTrapSession');
+      const sid = (sel?.value || state.selectedSessionId || '').trim();
+      const raw = ($('inputTrapKeyword')?.value || '').trim();
+      const words = raw.split(',').map(w => w.trim()).filter(Boolean);
+      if (!sid || !words.length) return toast('Выберите аккаунт и введите слово', 'err');
       try {
-        await api('/api/farm/keyword_trap', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ session_id: sid, action: 'add', keyword: kw })
-        });
+        for (const kw of words) {
+          await api('/api/farm/keyword_trap', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: sid, action: 'add', keyword: kw })
+          });
+        }
         $('inputTrapKeyword').value = '';
+        toast(words.length > 1 ? `Добавлено триггеров: ${words.length}` : `Триггер «${words[0]}» добавлен`, 'ok');
         loadKeywordTraps(sid);
       } catch (err) { toast(err.message, 'err'); }
+    };
+    $('selectTrapSession')?.addEventListener('change', (e) => loadKeywordTraps(e.target.value));
+    $('btnTrapAdd')?.addEventListener('click', addKeywordTraps);
+    $('inputTrapKeyword')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); addKeywordTraps(); }
+    });
+    document.addEventListener('ayulite:account', () => {
+      const sel = $('selectTrapSession');
+      if (sel && state.selectedSessionId && Array.from(sel.options).some(o => o.value === state.selectedSessionId)) {
+        sel.value = state.selectedSessionId;
+        loadKeywordTraps(sel.value);
+      }
     });
     $('keywordTrapList')?.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-trap-del]');
       if (!b) return;
-      const sid = $('selectTrapSession')?.value;
+      const sid = $('selectTrapSession')?.value || state.selectedSessionId;
       if (!sid) return;
-      await api('/api/farm/keyword_trap', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sid, action: 'remove', keyword: b.dataset.trapDel })
-      });
-      loadKeywordTraps(sid);
-    });
-
-    // Broadcast v2 & Scheduler
-    $('btnBcastSend')?.addEventListener('click', async () => {
-      const targets = ($('inputBcastTargets')?.value || '').split(',').map(x => x.trim()).filter(Boolean);
-      const text = ($('inputBcastText')?.value || '').trim();
-      if (!targets.length || !text) return toast('Укажите цели и текст', 'err');
       try {
-        const r = await api('/api/farm/broadcast_v2', {
+        await api('/api/farm/keyword_trap', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user_id: state.userId, target_ids: targets, text })
+          body: JSON.stringify({ session_id: sid, action: 'remove', keyword: b.dataset.trapDel })
         });
-        toast(r.message || 'Рассылка запущена', 'ok');
+        toast(`Триггер «${b.dataset.trapDel}» удалён`, 'ok');
+        loadKeywordTraps(sid);
       } catch (err) { toast(err.message, 'err'); }
-    });
-    $('btnSchedAdd')?.addEventListener('click', async () => {
-      const task_type = $('selectSchedType')?.value || 'contact_dump';
-      const cron_hour = Number($('inputSchedHour')?.value || 9);
-      const cron_minute = Number($('inputSchedMin')?.value || 0);
-      const session_id = $('scheduleAccount')?.value;
-      if (!session_id) return toast('Подключите аккаунт для задачи', 'err');
-      if (!Number.isInteger(cron_hour) || cron_hour < 0 || cron_hour > 23 || !Number.isInteger(cron_minute) || cron_minute < 0 || cron_minute > 59) return toast('Укажите время от 00:00 до 23:59', 'err');
-      const params = {text: ($('inputBcastText')?.value || '').trim(), targets: ($('inputBcastTargets')?.value || '').split(',').map(t => t.trim()).filter(Boolean)};
-      if (task_type === 'broadcast' && (!params.text || !params.targets.length)) return toast('Заполните получателей и сообщение выше', 'err');
-      const button = $('btnSchedAdd'); button.disabled = true;
-      try {
-        await api('/api/scheduler/task', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user_id: state.userId, task_type, cron_hour, cron_minute, session_id, params })
-        });
-        toast('Задача добавлена', 'ok');
-        loadSchedulerTasks();
-      } catch (err) { toast(err.message, 'err'); } finally { button.disabled = false; }
-    });
-    $('schedulerTasksList')?.addEventListener('click', async (e) => {
-      const b = e.target.closest('[data-sched-del]');
-      if (!b) return;
-      b.disabled = true;
-      try { await api(`/api/scheduler/task/${encodeURIComponent(b.dataset.schedDel)}`, { method: 'DELETE' }); await loadSchedulerTasks(); } catch (err) { b.disabled = false; toast(err.message, 'err'); }
     });
 
     // Proxies
@@ -1900,23 +2002,116 @@
       } catch (err) { toast(err.message, 'err'); }
     });
 
+    const PAYWALL_COPY = {
+      auto_ttl: { title: 'Сохранение одноразовых медиа', desc: 'Доступно на тарифе Premium вместе с расширенным архивом и снятием ограничений.' },
+      silent_ear: { title: 'Расширенный аудио-модуль', desc: 'Доступно на тарифе Premium — включает расширенные функции для подключённых аккаунтов.' },
+      stealth_typing: { title: 'Скрытый статус набора', desc: 'Доступно на тарифе Premium — скрывает индикатор «печатает…» и активности.' },
+      voip_guard: { title: 'Расширенная защита звонков', desc: 'Доступно на тарифе Premium — дополнительные настройки приватности и вызовов.' },
+      fakeshot: { title: 'Конструктор переписок', desc: 'Доступно на тарифе Premium — создание макетов переписок и экспорт изображений.' },
+      premium: { title: 'Тариф Premium', desc: 'Откройте все функции, дополнительные аккаунты и расширенный лимит.' },
+    };
+
+    async function fetchBillingPlans() {
+      if (state.plansCache) return state.plansCache;
+      const r = await api('/api/billing/plans');
+      state.plansCache = r.plans || [];
+      return state.plansCache;
+    }
+
+    async function refreshAfterPayment(prevRank, prevTier) {
+      const delays = [400, 1200, 2500, 4000];
+      for (const waitMs of delays) {
+        await new Promise(resolve => setTimeout(resolve, waitMs));
+        await Promise.allSettled([loadState(), loadFarmAll()]);
+        if (state.tierRank > prevRank || state.tier !== prevTier) {
+          toast(`Тариф обновлён: ${state.tier}`, 'ok');
+          return;
+        }
+      }
+      toast('Статус тарифа обновлён', 'ok');
+    }
+
+    async function startStarsCheckout(tier, durationDays, triggerBtn) {
+      if (triggerBtn) triggerBtn.disabled = true;
+      const prevRank = state.tierRank || 0;
+      const prevTier = state.tier;
+      try {
+        const r = await api('/api/billing/create_invoice', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tier, plan: tier, duration_days: durationDays, user_id: state.userId })
+        });
+        if (!r.invoice_url) throw new Error('Не удалось создать счёт');
+        if (tg?.openInvoice) {
+          tg.openInvoice(r.invoice_url, (status) => {
+            if (status === 'paid') {
+              haptic('success');
+              closeModal('modalPaywall', true);
+              closeModal('modalStore', true);
+              state.plansCache = null;
+              toast('Оплата прошла — активируем тариф…', 'ok');
+              refreshAfterPayment(prevRank, prevTier);
+            } else if (status === 'failed') {
+              toast('Оплата не прошла. Попробуйте снова', 'err');
+            } else if (status === 'cancelled') {
+              haptic('light');
+            }
+          });
+        } else {
+          window.open(r.invoice_url, '_blank');
+        }
+      } catch (err) {
+        toast(err.message, 'err');
+      } finally {
+        if (triggerBtn) triggerBtn.disabled = false;
+      }
+    }
+
+    async function openPaywallSheet(featureKey = 'premium') {
+      const copy = PAYWALL_COPY[featureKey] || PAYWALL_COPY.premium;
+      if ($('paywallTitle')) $('paywallTitle').textContent = copy.title;
+      if ($('paywallDesc')) $('paywallDesc').textContent = copy.desc;
+      if ($('paywallBenefits')) $('paywallBenefits').innerHTML = '';
+      if ($('paywallActions')) $('paywallActions').innerHTML = '<div class="skeleton skeleton-row"></div>';
+      openModal('modalPaywall');
+      try {
+        const plans = await fetchBillingPlans();
+        const target = plans.find(p => ['premium', 'ultimate'].includes(String(p.id || p.key || '').toLowerCase())) || plans[plans.length - 1];
+        if (!target) {
+          $('paywallActions').innerHTML = '<button type="button" class="btn btn-primary btn-block" id="btnPaywallFallbackStore">Открыть все тарифы</button>';
+          return;
+        }
+        const tierId = target.id || target.key || 'premium';
+        const features = (target.features || []).slice(0, 4);
+        if ($('paywallBenefits')) {
+          $('paywallBenefits').innerHTML = features.map(item => `<li>${esc(item)}</li>`).join('');
+        }
+        const prices = target.prices || { 30: target.stars_30 };
+        const durations = [7, 15, 30].filter(days => Number(prices[days]) > 0);
+        $('paywallActions').innerHTML = durations.map(days =>
+          `<button type="button" class="btn ${days === 30 ? 'btn-primary' : ''}" data-buy-plan="${esc(tierId)}" data-buy-days="${days}">${esc(prices[days])} ⭐ · ${days} дн.</button>`
+        ).join('');
+      } catch (err) {
+        $('paywallActions').innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+      }
+    }
+
     async function openStoreModal() {
       openModal('modalStore');
       try {
-        const r = await api('/api/billing/plans');
-        const plans = r.plans || [];
+        const plans = await fetchBillingPlans();
         $('storePlansList').innerHTML = plans.map(p => {
           const tierId = p.id || p.key || 'pro';
           const prices = p.prices || {30: p.stars_30};
           const buttons = [7, 15, 30].filter(days => Number(prices[days]) > 0).map(days =>
-            `<button type="button" class="btn btn-sm ${days === 30 ? 'btn-primary' : ''}" data-buy-plan="${esc(tierId)}" data-buy-days="${days}">${esc(prices[days])} ⭐ / ${days} дн.</button>`
+            `<button type="button" class="btn store-buy-btn ${days === 30 ? 'btn-primary' : ''}" data-buy-plan="${esc(tierId)}" data-buy-days="${days}"><strong>${esc(prices[days])} ⭐</strong><span>${days} дн.</span></button>`
           ).join('');
-          return `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-            <div style="min-width:0;flex:1;">
-              <div class="row-title">${esc(p.name)} • ${p.workers || 1} акк.</div>
+          return `<div class="card store-plan-card">
+            <div class="store-plan-head">
+              <div class="row-title">${esc(p.name)} · ${p.workers || 1} акк.</div>
               <div class="row-sub">${esc((p.features || []).slice(0, 2).join(', '))}</div>
             </div>
-            <div style="display:flex;gap:6px;flex-shrink:0;">
+            <div class="store-plan-grid">
               ${buttons}
             </div>
           </div>`;
@@ -1927,22 +2122,20 @@
     }
     $('btnOpenStore')?.addEventListener('click', openStoreModal);
     $('userTierBadge')?.addEventListener('click', openStoreModal);
-    $('storePlansList')?.addEventListener('click', async (e) => {
+    $('storePlansList')?.addEventListener('click', (e) => {
       const b = e.target.closest('[data-buy-plan]');
       if (!b) return;
-      try {
-        const tier = b.dataset.buyPlan;
-        const duration_days = Number(b.dataset.buyDays || 30);
-        const r = await api('/api/billing/create_invoice', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tier, plan: tier, duration_days, user_id: state.userId })
-        });
-        if (r.invoice_url) {
-          if (tg?.openInvoice) tg.openInvoice(r.invoice_url);
-          else window.open(r.invoice_url, '_blank');
-        }
-      } catch (err) { toast(err.message, 'err'); }
+      startStarsCheckout(b.dataset.buyPlan, Number(b.dataset.buyDays || 30), b);
+    });
+    $('paywallActions')?.addEventListener('click', (e) => {
+      if (e.target.closest('#btnPaywallFallbackStore')) {
+        closeModal('modalPaywall', true);
+        openStoreModal();
+        return;
+      }
+      const b = e.target.closest('[data-buy-plan]');
+      if (!b) return;
+      startStarsCheckout(b.dataset.buyPlan, Number(b.dataset.buyDays || 30), b);
     });
 
     $('btnClearCache')?.addEventListener('click', async () => {
@@ -2025,7 +2218,7 @@
         ${m.reply_text?`<div class="form-note">Ответ: ${esc(m.reply_text)}</div>`:''}</div>`).join('');
       scheduleScenePreview();
     }
-    $('btnOpenFakeshot')?.addEventListener('click',()=>{if(state.tierRank<2){openStoreModal();return;}renderFakeMsgs();openModal('modalFakeshot');});
+    $('btnOpenFakeshot')?.addEventListener('click',()=>{if(state.tierRank<2){openPaywallSheet('fakeshot');return;}renderFakeMsgs();openModal('modalFakeshot');});
     for(const id of ['fakeTitle','fakeSubtitle','fakeTime','fakeBattery','fakePlatform','fakeTheme','fakeVerified','fakeIsland','fakeTextSize','fakeJump','fakeInputMode']) {
       $(id)?.addEventListener('input',scheduleScenePreview);
     }
@@ -2225,49 +2418,345 @@
     });
   }
 
-  let loginStep='phone', loginRevision=0, loginActive=false;
+  let loginStep = 'phone', loginRevision = 0, loginActive = false, loginPhone = '', loginAccountName = '', loginResendTimer = null, loginResendLeft = 0;
+
+  function stopLoginResendTimer() {
+    clearInterval(loginResendTimer);
+    loginResendTimer = null;
+    loginResendLeft = 0;
+  }
+
+  function startLoginResendTimer(seconds = 45) {
+    stopLoginResendTimer();
+    loginResendLeft = seconds;
+    const renderBtn = () => {
+      const btn = $('btnLoginResend');
+      if (!btn) { stopLoginResendTimer(); return; }
+      if (loginResendLeft > 0) {
+        btn.disabled = true;
+        btn.textContent = `Повторно через ${loginResendLeft} с`;
+      } else {
+        btn.disabled = false;
+        btn.textContent = 'Отправить код повторно';
+        stopLoginResendTimer();
+      }
+    };
+    renderBtn();
+    loginResendTimer = setInterval(() => {
+      loginResendLeft = Math.max(0, loginResendLeft - 1);
+      renderBtn();
+    }, 1000);
+  }
+
+  function triggerLoginShake(target) {
+    if (!target) return;
+    target.classList.remove('auth-shake');
+    void target.offsetWidth;
+    target.classList.add('auth-shake');
+    haptic('error');
+  }
+
   function resetLogin() {
     loginRevision++;
-    if(loginActive) api('/api/auth/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:state.userId})}).catch(()=>{});
-    loginActive=false;
+    stopLoginResendTimer();
+    if (loginActive) api('/api/auth/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: state.userId }) }).catch(() => {});
+    loginActive = false;
+    loginPhone = '';
+    loginAccountName = '';
     $('loginFlow')?.replaceChildren();
-    if($('inputSessionString')) $('inputSessionString').value='';
-    if($('inputSessionPhone')) $('inputSessionPhone').value='';
+    if ($('inputSessionString')) $('inputSessionString').value = '';
+    if ($('inputSessionPhone')) $('inputSessionPhone').value = '';
   }
+
   function showLoginStep(step) {
-    loginStep=step;
-    const index={phone:0,code:1,password:2,done:3}[step];
-    const fields={phone:['Номер телефона','Международный формат, например +7 999 123-45-67','tel','tel','tel','Получить код'],code:['Код из Telegram','Введите код, который прислал Telegram','text','numeric','one-time-code','Продолжить'],password:['Облачный пароль','Пароль двухэтапной проверки вашего аккаунта','password','text','current-password','Подключить']}[step];
-    $('loginFlow').innerHTML=`<div class="login-progress" aria-label="Шаг ${Math.min(index+1,3)} из 3">${['Номер','Код',step==='password'?'Пароль':'Готово'].map((label,i)=>`<span class="${i<=Math.min(index,2)?'complete':''}">${label}</span>`).join('')}</div><div class="login-step" data-step="${step}">${step==='done'?'<div class="login-success" aria-hidden="true">✓</div><h2>Аккаунт подключён</h2><p class="form-note">Подключение появилось в списке аккаунтов.</p><button class="btn btn-primary btn-block" type="button" id="btnLoginDone">Готово</button>':`<form id="accountLoginForm" autocomplete="off"><h2>${fields[0]}</h2><p class="form-note">${fields[1]}</p><div class="login-input-wrap"><label class="sr-only" for="accountLoginInput">${fields[0]}</label><input class="input login-input" id="accountLoginInput" type="${fields[2]}" inputmode="${fields[3]}" autocomplete="${fields[4]}" ${step==='phone'?'placeholder="+7 999 123-45-67" maxlength="24"':step==='code'?'maxlength="8" placeholder="Код подтверждения"':'maxlength="256"'} required aria-describedby="loginFeedback"></div><p id="loginFeedback" class="inline-feedback" role="status" aria-live="polite"></p><button class="btn btn-primary btn-block" id="btnLoginContinue" type="submit">${fields[5]}</button>${step!=='phone'?'<button class="btn btn-block" id="btnLoginRestart" type="button">Изменить номер</button>':''}</form>`}</div>`;
-    if($('btnLoginContinue'))$('btnLoginContinue').disabled=true;
-    requestAnimationFrame(()=>$('accountLoginInput')?.focus());
+    loginStep = step;
+    stopLoginResendTimer();
+    const index = { phone: 0, code: 1, password: 2, done: 3 }[step];
+    const progressPct = { phone: 33, code: 66, password: 90, done: 100 }[step];
+    const stepLabels = ['Номер', 'Код', step === 'password' ? '2FA' : 'Готово'];
+    const progressHtml = `
+      <div class="login-progress-wrap">
+        <div class="login-progress-track"><span class="login-progress-fill" style="width:${progressPct}%"></span></div>
+        <div class="login-progress" aria-label="Шаг ${Math.min(index + 1, 3)} из 3">${stepLabels.map((label, i) => `<span class="${i <= Math.min(index, 2) ? 'complete' : ''}">${label}</span>`).join('')}</div>
+      </div>`;
+
+    let bodyHtml = '';
+    if (step === 'done') {
+      bodyHtml = `
+        <div class="login-done-box">
+          <div class="login-success-anim" aria-hidden="true">
+            <svg viewBox="0 0 52 52"><circle class="check-circle" cx="26" cy="26" r="24" fill="none"/><path class="check-mark" fill="none" d="M15 27l7 7 15-15"/></svg>
+          </div>
+          <h2>Аккаунт подключён</h2>
+          <p class="form-note">${esc(loginAccountName || loginPhone || 'Подключение появилось в списке аккаунтов.')}</p>
+          <button class="btn btn-primary btn-block" type="button" id="btnLoginDone">Продолжить</button>
+        </div>`;
+    } else if (step === 'code') {
+      const boxes = [0, 1, 2, 3, 4].map(i => `<input class="otp-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="${i === 0 ? 'one-time-code' : 'off'}" data-otp-idx="${i}" aria-label="Цифра ${i + 1}">`).join('');
+      bodyHtml = `
+        <form id="accountLoginForm" autocomplete="off">
+          <h2>Код из Telegram</h2>
+          <p class="form-note">Отправлен на <strong>${esc(loginPhone)}</strong>. Введите 5 цифр — вход произойдёт автоматически.</p>
+          <input type="hidden" id="accountLoginInput" value="">
+          <div class="otp-grid" id="otpGrid">${boxes}</div>
+          <p id="loginFeedback" class="inline-feedback" role="status" aria-live="polite"></p>
+          <button class="btn btn-primary btn-block" id="btnLoginContinue" type="submit" disabled>Подтвердить код</button>
+          <div class="login-secondary-actions">
+            <button class="btn btn-sm" id="btnLoginResend" type="button" disabled>Повторно через 45 с</button>
+            <button class="btn btn-sm" id="btnLoginRestart" type="button">Изменить номер</button>
+          </div>
+        </form>`;
+    } else if (step === 'password') {
+      bodyHtml = `
+        <form id="accountLoginForm" autocomplete="off">
+          <h2>Облачный пароль 2FA</h2>
+          <p class="form-note">Введите пароль двухэтапной проверки для <strong>${esc(loginPhone)}</strong>.</p>
+          <div class="login-input-wrap login-pwd-wrap">
+            <label class="sr-only" for="accountLoginInput">Облачный пароль</label>
+            <input class="input login-input" id="accountLoginInput" type="password" autocomplete="current-password" maxlength="256" placeholder="Ваш облачный пароль" required aria-describedby="loginFeedback">
+            <button type="button" class="icon-btn pwd-eye-btn" id="btnToggleLoginPwd" aria-label="Показать пароль">Показать</button>
+          </div>
+          <p id="loginFeedback" class="inline-feedback" role="status" aria-live="polite"></p>
+          <button class="btn btn-primary btn-block" id="btnLoginContinue" type="submit" disabled>Подключить аккаунт</button>
+          <button class="btn btn-block" id="btnLoginRestart" type="button">Изменить номер</button>
+        </form>`;
+    } else {
+      bodyHtml = `
+        <form id="accountLoginForm" autocomplete="off">
+          <h2>Вход по номеру</h2>
+          <p class="form-note">Международный формат, например +7 999 123-45-67. Код придёт прямо в Telegram.</p>
+          <div class="login-input-wrap">
+            <label class="sr-only" for="accountLoginInput">Номер телефона</label>
+            <input class="input login-input" id="accountLoginInput" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 999 123-45-67" maxlength="24" required aria-describedby="loginFeedback">
+          </div>
+          <p id="loginFeedback" class="inline-feedback" role="status" aria-live="polite"></p>
+          <button class="btn btn-primary btn-block" id="btnLoginContinue" type="submit" disabled>Получить код</button>
+        </form>`;
+    }
+
+    $('loginFlow').innerHTML = `${progressHtml}<div class="login-step auth-step-enter" data-step="${step}">${bodyHtml}</div>`;
+    if (step === 'code') {
+      startLoginResendTimer(45);
+      requestAnimationFrame(() => $('otpGrid')?.querySelector('.otp-box')?.focus());
+    } else if (step !== 'done') {
+      requestAnimationFrame(() => $('accountLoginInput')?.focus());
+    } else {
+      haptic('success');
+    }
   }
+
+  function syncOtpValue(autoSubmit = false) {
+    const grid = $('otpGrid');
+    const hidden = $('accountLoginInput');
+    if (!grid || !hidden) return;
+    const digits = [...grid.querySelectorAll('.otp-box')].map(b => b.value.replace(/\D/g, '').slice(0, 1)).join('');
+    hidden.value = digits;
+    if ($('btnLoginContinue')) $('btnLoginContinue').disabled = digits.length < 5;
+    if (autoSubmit && digits.length === 5) {
+      $('accountLoginForm')?.requestSubmit();
+    }
+  }
+
   function bindLoginFlow() {
-    $('loginFlow').addEventListener('click',event=>{
-      if(event.target.closest('#btnLoginRestart')) {resetLogin();showLoginStep('phone');}
-      if(event.target.closest('#btnLoginDone'))closeModal('modalAddSession');
+    const flow = $('loginFlow');
+    if (!flow) return;
+
+    flow.addEventListener('click', async event => {
+      if (event.target.closest('#btnLoginRestart')) {
+        haptic('light');
+        resetLogin();
+        showLoginStep('phone');
+        return;
+      }
+      if (event.target.closest('#btnLoginDone')) {
+        closeModal('modalAddSession', true);
+        if ($('connectionSetupOverlay')) {
+          try {
+            const res = await api('/api/connections');
+            if (res.connections?.ready) window.location.reload();
+            else showConnectionSetup(res);
+          } catch (_) {}
+        }
+        return;
+      }
+      if (event.target.closest('#btnToggleLoginPwd')) {
+        const input = $('accountLoginInput');
+        const btn = $('btnToggleLoginPwd');
+        if (!input || !btn) return;
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        btn.textContent = show ? 'Скрыть' : 'Показать';
+        return;
+      }
+      if (event.target.closest('#btnLoginResend')) {
+        const btn = $('btnLoginResend');
+        if (!btn || btn.disabled) return;
+        btn.disabled = true;
+        btn.textContent = 'Отправка…';
+        try {
+          const r = await api('/api/auth/resend_code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: state.userId }) });
+          if (!r.ok) throw Error(r.error || 'Не удалось отправить повторно');
+          toast('Новый код отправлен в Telegram', 'ok');
+          startLoginResendTimer(45);
+        } catch (err) {
+          toast(err.message, 'err');
+          btn.disabled = false;
+          btn.textContent = 'Отправить код повторно';
+        }
+      }
     });
-    $('loginFlow').addEventListener('input',()=>{const input=$('accountLoginInput');input?.removeAttribute('aria-invalid');if($('loginFeedback'))$('loginFeedback').textContent='';if($('btnLoginContinue'))$('btnLoginContinue').disabled=loginStep==='phone'?!/^\+[0-9]{7,15}$/.test(input.value.replace(/[^+0-9]/g,'')):loginStep==='code'?!/^[0-9]{4,8}$/.test(input.value):!input.value;});
-    $('loginFlow').addEventListener('submit',async event=>{
+
+    flow.addEventListener('keydown', event => {
+      const box = event.target.closest('.otp-box');
+      if (!box) return;
+      const idx = Number(box.dataset.otpIdx);
+      const boxes = [...$('otpGrid').querySelectorAll('.otp-box')];
+      if (event.key === 'Backspace' && !box.value && idx > 0) {
+        boxes[idx - 1].focus();
+        boxes[idx - 1].value = '';
+        syncOtpValue(false);
+      } else if (event.key === 'ArrowLeft' && idx > 0) {
+        boxes[idx - 1].focus();
+      } else if (event.key === 'ArrowRight' && idx < boxes.length - 1) {
+        boxes[idx + 1].focus();
+      }
+    });
+
+    flow.addEventListener('paste', event => {
+      if (loginStep !== 'code') return;
+      const box = event.target.closest('.otp-box');
+      if (!box) return;
+      const raw = (event.clipboardData || window.clipboardData)?.getData('text') || '';
+      const digits = raw.replace(/\D/g, '').slice(0, 5);
+      if (!digits) return;
       event.preventDefault();
-      const button=$('btnLoginContinue'),field=$('accountLoginInput');if(!button||button.disabled)return;
-      const step=loginStep, revision=loginRevision;
-      const value=step==='password'?field.value:field.value.replace(/[^+0-9]/g,'');
-      const error=step==='phone'&&!/^\+[0-9]{7,15}$/.test(value)?'Введите номер с кодом страны, начиная с +':step==='code'&&!/^[0-9]{4,8}$/.test(value)?'Проверьте код из сообщения Telegram':null;
-      if(error){field.setAttribute('aria-invalid','true');$('loginFeedback').textContent=error;field.focus();return;}
-      button.disabled=true;button.setAttribute('aria-busy','true');field.readOnly=true;$('loginFeedback').textContent='Подождите…';
-      const operation={phone:'send_code',code:'verify_code',password:'verify_password'}[step];
-      const key={phone:'phone',code:'code',password:'password'}[step];
+      const boxes = [...$('otpGrid').querySelectorAll('.otp-box')];
+      boxes.forEach((b, i) => {
+        b.value = digits[i] || '';
+        b.classList.toggle('filled', Boolean(b.value));
+      });
+      const focusIdx = Math.min(digits.length, boxes.length - 1);
+      boxes[focusIdx]?.focus();
+      haptic('selection');
+      syncOtpValue(true);
+    });
+
+    flow.addEventListener('input', event => {
+      if (loginStep === 'code') {
+        const box = event.target.closest('.otp-box');
+        if (!box) return;
+        const digit = box.value.replace(/\D/g, '').slice(-1);
+        box.value = digit;
+        box.classList.toggle('filled', Boolean(digit));
+        if ($('loginFeedback')) $('loginFeedback').textContent = '';
+        const boxes = [...$('otpGrid').querySelectorAll('.otp-box')];
+        const idx = Number(box.dataset.otpIdx);
+        if (digit) {
+          haptic('selection');
+          box.classList.remove('otp-pop');
+          void box.offsetWidth;
+          box.classList.add('otp-pop');
+          if (idx < boxes.length - 1) boxes[idx + 1].focus();
+        }
+        syncOtpValue(true);
+        return;
+      }
+      const input = $('accountLoginInput');
+      if (!input) return;
+      if (loginStep === 'phone') {
+        const rawDigits = input.value.replace(/\D/g, '');
+        if (rawDigits && !input.value.trim().startsWith('+')) {
+          input.value = '+' + rawDigits;
+        }
+      }
+      input.removeAttribute('aria-invalid');
+      if ($('loginFeedback')) $('loginFeedback').textContent = '';
+      if ($('btnLoginContinue')) {
+        $('btnLoginContinue').disabled = loginStep === 'phone'
+          ? !/^\+[0-9]{7,15}$/.test(input.value.replace(/[^+0-9]/g, ''))
+          : !input.value;
+      }
+    });
+
+    flow.addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = $('btnLoginContinue'), field = $('accountLoginInput');
+      if (!button || button.disabled || !field) return;
+      const step = loginStep, revision = loginRevision;
+      const value = step === 'password' ? field.value : field.value.replace(/[^+0-9]/g, '');
+      const error = step === 'phone' && !/^\+[0-9]{7,15}$/.test(value)
+        ? 'Введите номер с кодом страны, начиная с +'
+        : step === 'code' && !/^[0-9]{4,8}$/.test(value)
+          ? 'Проверьте код из сообщения Telegram'
+          : null;
+      if (error) {
+        field.setAttribute('aria-invalid', 'true');
+        $('loginFeedback').textContent = error;
+        triggerLoginShake(step === 'code' ? $('otpGrid') : field);
+        return;
+      }
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      field.readOnly = true;
+      const otpBoxes = step === 'code' ? [...document.querySelectorAll('#otpGrid .otp-box')] : [];
+      otpBoxes.forEach(b => { b.disabled = true; });
+      $('loginFeedback').textContent = step === 'phone' ? 'Отправляем код…' : 'Проверяем…';
+      haptic('light');
+      const operation = { phone: 'send_code', code: 'verify_code', password: 'verify_password' }[step];
+      const key = { phone: 'phone', code: 'code', password: 'password' }[step];
       try {
-        const response=await api('/api/auth/'+operation,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:state.userId,[key]:value})});
-        if(revision!==loginRevision){api('/api/auth/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:state.userId})}).catch(()=>{});return;}
-        if(!response.ok)throw Error(response.error||'Не удалось войти. Повторите попытку.');
-        field.value='';
-        if(step==='phone'){loginActive=true;showLoginStep('code');}
-        else if(response.need_password)showLoginStep('password');
-        else {loginActive=false;showLoginStep('done');await loadFarmAll();}
-      } catch(error){if(revision!==loginRevision)return;$('loginFeedback').textContent=error.message;field.setAttribute('aria-invalid','true');}
-      finally {if(revision===loginRevision&&button.isConnected){button.disabled=false;button.removeAttribute('aria-busy');field.readOnly=false;}}
+        const response = await api('/api/auth/' + operation, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user_id: state.userId, [key]: value })
+        });
+        if (revision !== loginRevision) {
+          api('/api/auth/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: state.userId }) }).catch(() => {});
+          return;
+        }
+        if (!response.ok) throw Error(response.error || 'Не удалось войти. Повторите попытку.');
+        field.value = '';
+        if (step === 'phone') {
+          loginActive = true;
+          loginPhone = response.phone || value;
+          haptic('success');
+          showLoginStep('code');
+        } else if (response.need_password) {
+          haptic('light');
+          showLoginStep('password');
+        } else {
+          loginActive = false;
+          loginAccountName = response.account?.name || loginPhone;
+          showLoginStep('done');
+          loadFarmAll().catch(() => {});
+          if ($('connectionSetupOverlay')) {
+            setTimeout(async () => {
+              try {
+                const check = await api('/api/connections');
+                if (check.connections?.ready) window.location.reload();
+                else showConnectionSetup(check);
+              } catch (_) {}
+            }, 1400);
+          }
+        }
+      } catch (err) {
+        if (revision !== loginRevision) return;
+        $('loginFeedback').textContent = err.message;
+        field.setAttribute('aria-invalid', 'true');
+        triggerLoginShake(step === 'code' ? $('otpGrid') : field);
+        if (step === 'code') {
+          otpBoxes.forEach(b => { b.disabled = false; b.value = ''; b.classList.remove('filled'); });
+          field.value = '';
+          requestAnimationFrame(() => otpBoxes[0]?.focus());
+        }
+      } finally {
+        if (revision === loginRevision && button.isConnected) {
+          button.disabled = step === 'code' && (field.value || '').length < 5;
+          button.removeAttribute('aria-busy');
+          field.readOnly = false;
+          otpBoxes.forEach(b => { b.disabled = false; });
+        }
+      }
     });
   }
 
@@ -2340,8 +2829,30 @@
       if (tg) {
         tg.ready();
         tg.expand();
+        tg.disableVerticalSwipes?.();
+        tg.BackButton?.onClick(handleTelegramBack);
+        syncTelegramChromeColors();
+        new MutationObserver(syncTelegramChromeColors).observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ['data-theme'],
+        });
       }
     } catch (_) {}
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden || !state.userId) return;
+      state.wsReconnectAttempt = 0;
+      if (!state.ws || state.ws.readyState !== WebSocket.OPEN) connectWebSocket();
+      if (state.activeTab === 'feed') loadFeed();
+      else if (state.activeTab === 'stealth' || state.activeTab === 'system') loadState();
+    });
+    window.addEventListener('online', () => {
+      if (!state.userId) return;
+      state.wsReconnectAttempt = 0;
+      connectWebSocket();
+    });
+    window.addEventListener('resize', () => requestAnimationFrame(syncNavIndicator), { passive: true });
+    requestAnimationFrame(syncNavIndicator);
 
     const q = new URLSearchParams(window.location.search);
     const uParam = q.get('user_id');
@@ -2350,7 +2861,10 @@
     if (tg?.initDataUnsafe?.user?.id) state.userId = tg.initDataUnsafe.user.id;
     else if (uParam) state.userId = parseInt(uParam, 10) || 0;
     if (aParam) state.authToken = aParam;
-    if (tParam) state.tier = tParam.toUpperCase();
+    if (tParam) {
+      state.tier = tParam.toUpperCase();
+      state.isAdmin = ['creator', 'owner', 'admin'].includes(tParam.toLowerCase());
+    }
 
     if ($('userTierBadge')) $('userTierBadge').textContent = state.tier;
 
@@ -2363,8 +2877,7 @@
 
     // 1. Bind ALL UI controls synchronously so clicks work immediately at 0ms
     bindAllUI();
-    window.AyuAutomation?.mount({api,session:()=>state.selectedSessionId || (state.farmAccounts.length===1?state.farmAccounts[0].session_id:''),toast,
-      download:path=>{const anchor=document.createElement('a');anchor.href=mediaUrl(path);anchor.download='AyuLite-archive.zip';anchor.click();}});
+    window.AyuAutomation?.mount({api,session:()=>state.selectedSessionId || (state.farmAccounts.length===1?state.farmAccounts[0].session_id:''),toast});
     bindRefinedUI();
     bindArchiveTools();
     bindLoginFlow();

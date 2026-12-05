@@ -310,35 +310,58 @@
       const q = new URLSearchParams(window.location.search);
       const qApi = q.get('api');
       const host = window.location.hostname;
+      const seen = new Set();
       const candidates = [];
+      const pushCand = (u) => {
+        if (!u || !/^https?:\/\//.test(u)) return;
+        const clean = u.replace(/\/$/, '');
+        if (!seen.has(clean)) { seen.add(clean); candidates.push(clean); }
+      };
 
       if (host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0') {
-        candidates.push(window.location.origin);
+        pushCand(window.location.origin);
       }
+      pushCand(qApi);
+      pushCand(readPreference('ayulite_api_url'));
 
-      if(qApi && /^https?:\/\//.test(qApi) && !candidates.includes(qApi)) candidates.push(qApi);
-      try {
-        const res = await fetch('tunnel.json?v=' + Date.now(), { cache: 'no-store' });
-        if (res.ok) {
-          const j = await res.json();
-          if (j.api_url && !candidates.includes(j.api_url)) candidates.push(j.api_url);
-        }
-      } catch (_) {}
+      // Параллельно пробуем прямые кандидаты и читаем tunnel.json (без блокировки старта)
+      const firstWin = async (urls, timeoutMs) => {
+        if (!urls.length) return null;
+        return new Promise((resolve) => {
+          let pending = urls.length;
+          let settled = false;
+          urls.forEach((u) => {
+            pingBase(u, timeoutMs).then((hit) => {
+              if (!settled && hit) { settled = true; resolve(hit); return; }
+              if (--pending === 0 && !settled) resolve(null);
+            });
+          });
+        });
+      };
 
-      if (qApi && qApi.startsWith('http') && !candidates.includes(qApi)) candidates.push(qApi);
-      const cached = readPreference('ayulite_api_url');
-      if (cached && cached.startsWith('http') && !candidates.includes(cached)) candidates.push(cached);
+      const tunnelPromise = fetch('tunnel.json?v=' + Date.now(), { cache: 'no-store' })
+        .then(r => r.ok ? r.json() : null)
+        .then(j => (j && typeof j.api_url === 'string' && /^https?:\/\//.test(j.api_url)) ? j.api_url.replace(/\/$/, '') : null)
+        .catch(() => null);
 
-      for (const cand of candidates) {
-        const hit = await pingBase(cand, 2200);
-        if (hit) {
-          const changed = state.apiUrl !== hit.url;
-          state.apiUrl = hit.url;
-          writePreference('ayulite_api_url', hit.url);
-          setStatus(true, `${hit.ms}ms`);
-          if (changed) connectWebSocket();
-          return true;
-        }
+      const applyHit = (hit) => {
+        const changed = state.apiUrl !== hit.url;
+        state.apiUrl = hit.url;
+        writePreference('ayulite_api_url', hit.url);
+        setStatus(true, `${hit.ms}ms`);
+        if (changed) connectWebSocket();
+        return true;
+      };
+
+      // Быстрый путь: если ?api= или локальный хост ответили сразу — не ждём tunnel.json
+      const fastHit = await firstWin(candidates, 4000);
+      if (fastHit) return applyHit(fastHit);
+
+      const tunnelUrl = await tunnelPromise;
+      if (tunnelUrl && !seen.has(tunnelUrl)) {
+        pushCand(tunnelUrl);
+        const tunnelHit = await pingBase(tunnelUrl, 4500);
+        if (tunnelHit) return applyHit(tunnelHit);
       }
 
       state.apiUrl = (candidates[0] || window.location.origin).replace(/\/$/, '');
@@ -807,6 +830,8 @@
       if ($('feedUpdated')) $('feedUpdated').textContent = 'Обновлено в ' + new Date().toLocaleTimeString('ru-RU', {hour:'2-digit',minute:'2-digit'});
     } catch (err) {
       if (requestId !== state.feedRequest) return;
+      // Не стираем уже загруженные события при временном сбое фонового обновления
+      if (state.feedEvents.length > 0) return;
       state.feedRenderFailed = true;
       if ($('feedResultCount')) $('feedResultCount').textContent = 'Нет данных';
       if ($('feedList')) $('feedList').innerHTML = emptyState('Не удалось загрузить события', 'Проверьте подключение и попробуйте ещё раз.', 'feed');
@@ -837,15 +862,12 @@
       state.tierRank = Number(data.tier?.rank || 0);
       $('btnOpenFakeshot').textContent = state.tierRank >= 2 ? 'Конструктор переписок' : 'Конструктор переписок · Premium';
       $('settingsLoadError')?.remove();
-      updateScopeNote();
-      if ($('planName')) $('planName').textContent = data.tier?.name || 'Базовый';
-      if ($('planUsage')) $('planUsage').textContent = `${countLabel(state.farmAccounts.length, 'аккаунт', 'аккаунта', 'аккаунтов')} из ${data.tier?.max_workers >= 999 ? '∞' : data.tier?.max_workers ?? '—'} · ${data.tier?.expires_display || 'Срок не указан'}`;
       if (data.tier) {
         const key = String(data.tier.key || '').toLowerCase();
         const wasAdmin = state.isAdmin;
         state.isAdmin = Boolean(data.is_admin) || key === 'creator' || key === 'owner' || key === 'admin';
         if (state.isAdmin && !wasAdmin) loadProxies();
-        state.tier = ({ creator: 'Владелец', owner: 'Владелец', pro: 'Pro', premium: 'Premium', ultimate: 'Premium', none: 'Базовый' })[key] || data.tier.name || 'Тариф';
+        state.tier = data.tier.name || ({ creator: 'Создатель', owner: 'Создатель', pro: 'Pro', premium: 'Premium', ultimate: 'Premium', none: 'Базовый' })[key] || 'Тариф';
         if ($('userTierBadge')) $('userTierBadge').textContent = state.tier;
         if ($('opTierBadge')) $('opTierBadge').textContent = state.tier;
       }
@@ -913,7 +935,7 @@
       state.settingsReady = false;
       document.querySelectorAll('.trigger-sw').forEach(sw=>{sw.disabled=true;});
       let notice=$('settingsLoadError');
-      if(!notice){notice=document.createElement('div');notice.id='settingsLoadError';notice.className='settings-error';notice.setAttribute('role','status');$('ruleScopeNote').after(notice);}
+      if(!notice){notice=document.createElement('div');notice.id='settingsLoadError';notice.className='settings-error';notice.setAttribute('role','status');$('auto-rules')?.prepend(notice);}
       notice.innerHTML='Не удалось загрузить настройки. <button type="button" class="btn btn-sm" data-retry="settings">Повторить</button>';
       }
   }
@@ -969,6 +991,8 @@
       }
     } catch (err) {
       if (requestId !== state.vaultRequest) return;
+      // Не стираем уже загруженный список чатов сейфа при временном сбое сети
+      if (state.vaultChats.length > 0) return;
       if ($('vaultChatsList')) $('vaultChatsList').innerHTML = emptyState('Не удалось открыть архив', 'Проверьте подключение к серверу.', 'vault');
     }
   }
@@ -1989,19 +2013,6 @@
       } catch (err) { toast(err.message, 'err'); }
     }));
 
-    $('btnClaimTrial')?.addEventListener('click', async () => {
-      try {
-        const r = await api('/api/trial/claim', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user_id: state.userId })
-        });
-        const isErr = r.success === false || r.ok === false || r.status === 'error';
-        toast(r.message || r.error || (isErr ? 'Триал недоступен' : 'Триал активирован'), isErr ? 'err' : 'ok');
-        loadState();
-      } catch (err) { toast(err.message, 'err'); }
-    });
-
     const PAYWALL_COPY = {
       auto_ttl: { title: 'Сохранение одноразовых медиа', desc: 'Доступно на тарифе Premium вместе с расширенным архивом и снятием ограничений.' },
       silent_ear: { title: 'Расширенный аудио-модуль', desc: 'Доступно на тарифе Premium — включает расширенные функции для подключённых аккаунтов.' },
@@ -2120,7 +2131,6 @@
         $('storePlansList').innerHTML = `<div class="empty">${esc(err.message)}</div>`;
       }
     }
-    $('btnOpenStore')?.addEventListener('click', openStoreModal);
     $('userTierBadge')?.addEventListener('click', openStoreModal);
     $('storePlansList')?.addEventListener('click', (e) => {
       const b = e.target.closest('[data-buy-plan]');
@@ -2146,31 +2156,6 @@
           body: JSON.stringify({ action: 'clean_cache', max_days: 7, user_id: state.userId })
         });
         toast(r.message || 'Кэш очищен', 'ok');
-      } catch (err) { toast(err.message, 'err'); }
-    });
-
-    $('btnPanicFreeze')?.addEventListener('click', async () => {
-      const btn = $('btnPanicFreeze');
-      if (!btn.dataset.armed) {
-        btn.dataset.origText = btn.textContent;
-        btn.dataset.armed = '1';
-        btn.textContent = 'Нажмите ещё раз для подтверждения';
-        setTimeout(() => {
-          delete btn.dataset.armed;
-          btn.textContent = btn.dataset.origText || 'Экстренно остановить все сессии';
-        }, 3500);
-        return;
-      }
-      delete btn.dataset.armed;
-      btn.textContent = btn.dataset.origText || 'Экстренно остановить все сессии';
-      try {
-        const r = await api('/api/action', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'panic_freeze', user_id: state.userId })
-        });
-        toast(r.message || 'Воркеры остановлены', 'ok');
-        loadState();
       } catch (err) { toast(err.message, 'err'); }
     });
 
@@ -2774,10 +2759,7 @@
 
   }
 
-  function updateScopeNote() {
-    const account = state.farmAccounts.find(a => a.session_id === state.selectedSessionId);
-    if ($('ruleScopeNote')) $('ruleScopeNote').textContent = account ? `Изменения для: ${account.account_name || 'выбранный аккаунт'}` : 'Изменения для всех подключённых аккаунтов. Разные настройки отмечены чертой.';
-  }
+  function updateScopeNote() {}
 
   function bindRefinedUI() {
     document.addEventListener('click',event=>{
@@ -2795,15 +2777,9 @@
       const report = {version:'20261129.6', connection: state.online ? 'online' : 'offline', accounts:state.farmAccounts.length, running:state.farmAccounts.filter(a => a.is_running).length, theme:document.documentElement.dataset.theme};
       openDrawer('Диагностика', `<p class="form-note">В отчёте нет переписки, телефонов и данных входа.</p><pre class="diagnostic-report">${esc(JSON.stringify(report,null,2))}</pre><button type="button" class="btn" data-copy-text="${esc(JSON.stringify(report,null,2))}">Копировать отчёт</button>`);
     });
-    $('btnPlanDetails')?.addEventListener('click', () => { $('billingDetails').open = true; $('btnOpenStore')?.click(); });
     $('archiveSearch')?.addEventListener('input', renderArchiveMessages);
     $('archiveType')?.addEventListener('change', renderArchiveMessages);
     $('btnNewEvents')?.addEventListener('click', () => { if (state.pendingFeed) applyFeed(state.pendingFeed, true); window.scrollTo({top: 0, behavior: 'smooth'}); });
-    document.querySelectorAll('[data-auto-tab]').forEach(button => button.addEventListener('click', () => {
-      document.querySelectorAll('[data-auto-tab]').forEach(b => { b.classList.toggle('active', b === button); b.setAttribute('aria-pressed', String(b === button)); });
-      $('ruleScopeNote').hidden = button.dataset.autoTab !== 'rules';
-      document.querySelectorAll('.auto-pane').forEach(pane => { pane.hidden = pane.id !== `auto-${button.dataset.autoTab}`; });
-    }));
     $('farmAccountsList')?.addEventListener('click', event => {
       const button = event.target.closest('[data-account-detail]');
       if (!button) return;
@@ -2911,12 +2887,13 @@
       document.querySelectorAll('.farm-pane').forEach((p) => p.classList.toggle('active', p.dataset.farmPane === target));
     });
 
-    // 2. Auto-discover backend, fetch data, start WS & background sync
-    await resolveApiUrl();
-    await Promise.allSettled([loadFeed(), loadState(), loadVaultOverview(), loadFarmAll(), loadReferrals()]);
+    // 2. Мгновенно открываем нужную вкладку, находим сервер и грузим приоритетные данные
     switchTab(['feed','vault','stealth','farm','system'].includes(q.get('view'))?q.get('view'):'feed');
     if(q.get('open')==='auth'){switchTab('farm');openModal('modalAddSession');}
+    await resolveApiUrl();
     connectWebSocket();
+    await Promise.allSettled([loadFeed(), loadState()]);
+    Promise.allSettled([loadVaultOverview(), loadFarmAll(), loadReferrals()]);
 
     setInterval(async () => {
       if (document.hidden) return;
@@ -2928,9 +2905,10 @@
         return;
       }
       if (!state.apiUrl) return;
-      if (state.activeTab === 'feed') loadFeed();
+      const wsLive = state.ws && state.ws.readyState === WebSocket.OPEN;
+      if (state.activeTab === 'feed' && !wsLive) loadFeed();
       else if (state.activeTab === 'farm') loadFarmHealth();
-    }, 5000);
+    }, 20000);
   }
 
   if (document.readyState === 'loading') {

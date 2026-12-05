@@ -307,7 +307,7 @@
 
     <section class="view" id="view-stealth" aria-labelledby="heading-stealth">
 
-      <div class="page-head"><div><h1 id="heading-stealth">Функции</h1></div><div class="page-actions"></div></div><div class="scope-note" id="ruleScopeNote" role="status">Выберите аккаунт вверху. Без выбора изменения применяются ко всем аккаунтам.</div>
+      <div class="page-head"><div><h1 id="heading-stealth">Функции</h1></div><div class="page-actions"></div></div>
 <div id="auto-rules" class="auto-pane"><div class="sec-head"><span class="sec-title">Что сохранять</span></div><p class="form-note rules-delivery-note">События видны в вебапе. При включённой доставке они также приходят в темы группы сейфа.</p>
 
       <div class="card card-flush">
@@ -371,8 +371,7 @@
 
 
 
-      <div class="profile-links" aria-label="Управление">
-        <button type="button" class="profile-link" data-home-tab="farm"><strong>Аккаунты</strong><span>Подключения и состояние</span></button>
+      <div class="profile-links" aria-label="Управление" style="grid-template-columns:1fr;">
         <button type="button" class="profile-link" data-home-tab="stealth"><strong>Функции</strong><span>Что сохранять и куда доставлять</span></button>
       </div>
       <section class="profile-forum" aria-label="Сейф в Telegram"><div class="card vault-banner">
@@ -412,49 +411,22 @@
 
 
 
-      <div class="plan-overview"><div><span class="eyebrow">Ваш тариф</span><strong id="planName">Загрузка…</strong><span id="planUsage" class="row-sub">Лимиты появятся после подключения</span></div><button type="button" class="btn" id="btnPlanDetails">Управлять тарифом</button></div><details class="disclosure" id="billingDetails"><summary>Оплата и приглашения</summary><div class="disclosure-body"><div class="card">
-
-        <div class="toolbar">
-
-          <div class="field" style="flex:1;min-width:0;"><label for="inputPromoCode">Промокод</label><input type="text" id="inputPromoCode" class="input" maxlength="128" aria-describedby="promoHelp promoDraftStatus" placeholder="Введите промокод" aria-label="Промокод">
-
-          </div><button type="button" class="btn btn-sm btn-primary" id="btnRedeemPromo">Активировать</button>
-
+      <div class="card">
+        <div class="toolbar" style="margin-bottom:0;">
+          <div class="field" style="flex:1;min-width:0;"><label for="inputPromoCode">Промокод</label><input type="text" id="inputPromoCode" class="input" maxlength="128" placeholder="Введите промокод" aria-label="Промокод"></div>
+          <button type="button" class="btn btn-sm btn-primary" id="btnRedeemPromo">Активировать</button>
         </div>
-
-        <div class="draft-tools">
-          <span id="promoDraftStatus" class="row-sub" role="status" aria-live="polite">Черновик сохраняется только в этом браузере.</span>
-          <div class="draft-actions">
-            <button type="button" class="btn btn-sm" id="btnRestorePromoDraft" hidden>Восстановить</button>
-            <button type="button" class="btn btn-sm" id="btnClearPromoDraft">Очистить</button>
-            <button type="button" class="btn btn-sm" id="btnUndoPromoClear" hidden>Вернуть</button>
-          </div>
-        </div>
-        <details class="action-help" id="promoHelp"><summary>Как работает промокод</summary><p>Проверка начнётся после нажатия «Активировать». Пустое поле не отправляется. Повторное нажатие во время проверки заблокировано. После успешной активации черновик удаляется. Если произошла ошибка, введённый код остаётся.</p></details>
-        <details class="action-help"><summary>Оформление и черновики</summary><p>Тема сохраняется в этом браузере и применяется при следующем открытии. Черновик промокода хранится отдельно для каждого профиля до 7 дней. Кнопка «Очистить» удаляет его; последнее очищенное значение можно вернуть, пока страница открыта. Пароли, коды входа и строки сессий не сохраняются в черновики.</p></details>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-
-          <button type="button" class="btn btn-sm" id="btnOpenStore" style="flex:1;">Посмотреть тарифы</button>
-
-          <button type="button" class="btn btn-sm" id="btnClaimTrial" style="flex:1;">Пробный период</button>
-
-        </div>
-
-        <div id="referralBox" class="row-sub" style="border-top:1px solid var(--border);padding-top:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-
-          <span id="refStatsText">Загрузка приглашений…</span>
-
-          <button type="button" class="btn btn-sm" id="btnCopyRef">Скопировать ссылку</button>
-
-        </div>
-
       </div>
 
+      <div class="card" id="referralBox" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <div>
+          <div class="row-title">Пригласить друзей</div>
+          <div class="row-sub" id="refStatsText">Загрузка…</div>
+        </div>
+        <button type="button" class="btn btn-sm" id="btnCopyRef">Скопировать ссылку</button>
+      </div>
 
-
-      </div></details><div class="card card-flush" hidden><div class="row"><label for="uxMotion">Анимации</label><select class="input" id="uxMotion"><option value="lively">Выразительные</option><option value="quiet">Спокойные</option></select></div><div class="row"><label for="uxDensity">Плотность</label><select class="input" id="uxDensity"><option value="comfortable">Свободная</option><option value="compact">Компактная</option></select></div><div class="row"><span class="row-sub">Подсказки появляются один раз, рядом с действием.</span><button class="btn btn-sm" type="button" id="btnResetHints">Вернуть подсказки</button></div></div><details class="disclosure"><summary>Инструменты</summary><div class="disclosure-body"><button type="button" class="btn btn-block" id="btnOpenFakeshot">Макет переписки</button></div></details><div class="danger-zone"><h2>Остановка работы</h2><p>Остановит подключения всех аккаунтов. Их можно запустить снова в разделе «Аккаунты».</p><button type="button" class="btn btn-danger btn-block" id="btnPanicFreeze">Остановить все подключения</button>
-
-      </div></section>
+      <div class="card card-flush" hidden><div class="row"><label for="uxMotion">Анимации</label><select class="input" id="uxMotion"><option value="lively">Выразительные</option><option value="quiet">Спокойные</option></select></div><div class="row"><label for="uxDensity">Плотность</label><select class="input" id="uxDensity"><option value="comfortable">Свободная</option><option value="compact">Компактная</option></select></div><div class="row"><span class="row-sub">Подсказки появляются один раз, рядом с действием.</span><button class="btn btn-sm" type="button" id="btnResetHints">Вернуть подсказки</button></div></div><details class="disclosure"><summary>Инструменты</summary><div class="disclosure-body"><button type="button" class="btn btn-block" id="btnOpenFakeshot">Макет переписки</button></div></details></section>
 
 
 
